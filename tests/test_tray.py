@@ -187,6 +187,7 @@ def test_mouse():
     check("a mouse that sleeps keeps its last level", look(VIPER)[1], "Viper V3 Pro SE: 40% (charging)")
     mouse(39, 0)
     until(lambda: "39%" in look(VIPER)[1], 2)
+    run_for(.5)  # the messages about that change come right after it
     signals.clear()
     run_for(1.5)
     check("nothing is sent while nothing changes", signals, [])

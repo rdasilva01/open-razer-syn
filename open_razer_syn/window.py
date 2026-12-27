@@ -4,21 +4,24 @@ import time
 
 from gi.repository import GLib, Gtk
 
-from . import __version__
+from . import __version__, profiles
 from .pages import ButtonsPage, DevicePage, LightingPage, PerformancePage, PowerPage
+from .profiles_page import ProfilesPage
 from .sound_page import KINDS, SoundView, sound_name
 from .widgets import PURPLE, Card, DeviceArt, SwitchRow, box, clear, label, short_name, tab
 
 LIVE_SECONDS = 3        # how often the DPI is re-read while the Performance page is in front
 BATTERY_SECONDS = 300   # how often the battery is re-read while the window is open
 SOUND_SECONDS = 2       # how often volumes and new headsets or microphones are looked up while the window is in front
+EDIT_PATIENCE = 4000    # ms until the app says that a device has to be woken up to change a profile
 ASLEEP_SECONDS = 10     # how often a sleeping device is tried again; moving the mouse tries at once
 
 
 class DeviceView(Gtk.Box):
     """Sub-navigation, the pages and the status bar for one device."""
 
-    def __init__(self, backend, state):
+    def __init__(self, backend, state, in_profile=False):
+        """in_profile: only show the pages whose settings belong to a profile"""
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
         self.backend, self.state = backend, state
         self.name, self.connection = short_name(state["name"])
@@ -28,7 +31,7 @@ class DeviceView(Gtk.Box):
             self.append(self._sleep_page())
             return
         nav = box(classes=("subnav",))
-        for kind in (PerformancePage, ButtonsPage, LightingPage, PowerPage, DevicePage):
+        for kind in (PerformancePage, ButtonsPage, LightingPage) if in_profile else (PerformancePage, ButtonsPage, LightingPage, PowerPage, DevicePage):
             if kind.wanted(state):
                 self.pages[kind.title] = page = kind(backend, state)
                 self.stack.add_named(page, kind.title)
@@ -37,7 +40,8 @@ class DeviceView(Gtk.Box):
         self.append(nav)
         self.append(self.stack)
         self.append(self._status_bar())
-        self.open(next(iter(self.pages)))
+        if self.pages:
+            self.open(next(iter(self.pages)))
 
     def open(self, title):
         self.stack.set_visible_child_name(title)
@@ -93,6 +97,7 @@ class Window(Gtk.ApplicationWindow):
         self.add_css_class("syn")
         self.views, self.manager, self.current = {}, None, "home"
         self.states, self.sounds, self.sound_views = [], [], {}
+        self.active, self.editing, self.profiles_page = "", False, None  # active: the profile the devices have now
         self.nav = box(classes=("nav",))
         self.set_titlebar(self._top_bar())
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=140)
@@ -101,11 +106,14 @@ class Window(Gtk.ApplicationWindow):
                                      transition_type=Gtk.RevealerTransitionType.CROSSFADE, can_target=False)
         overlay = Gtk.Overlay(child=self.stack)
         overlay.add_overlay(self.revealer)
-        self.set_child(overlay)
+        self.banner = box(spacing=12, classes=("banner",))
+        self.banner.set_visible(False)
+        overlay.set_vexpand(True)
+        self.set_child(box(self.banner, overlay, vertical=True))
         self._message("Looking for your devices…", "")
         self.sound_backend = make_sound_backend(self.show_sounds, self.show_error)
         self.sound_backend.reload()
-        self.backend = make_backend(self.show_devices, self.show_problem, self.show_error)
+        self.backend = make_backend(self.show_devices, self.show_problem, self.show_error, self.show_profile)
         GLib.timeout_add_seconds(SOUND_SECONDS, self._look_for_sounds)
         GLib.timeout_add_seconds(LIVE_SECONDS, self._live)
         GLib.timeout_add_seconds(BATTERY_SECONDS, self._battery)
@@ -151,8 +159,11 @@ class Window(Gtk.ApplicationWindow):
             return False
         self.buttons["home"] = tab("Dashboard", lambda: self.open("home"))
         self.nav.append(self.buttons["home"])
+        if states:
+            self._profiles_page()
         for state in states:
-            view = DeviceView(self.backend, state)
+            view = DeviceView(self.backend, state, in_profile=self.editing)
+            view.set_sensitive(self.editing or not self.active)
             self.views[state["serial"]] = view
             if tabs.get(state["serial"]) in view.pages:
                 view.open(tabs[state["serial"]])
@@ -162,11 +173,73 @@ class Window(Gtk.ApplicationWindow):
         self._sound_pages()
         self._put("home", self._dashboard())
         self._settings_page()
-        devices = [name for name in self.buttons if name != "home"]
+        self._show_banner()
+        devices = [name for name in self.buttons if name not in ("home", "profiles")]
         if previous not in self.buttons and previous != "settings" or previous == "home" and len(devices) == 1:
             previous = devices[0] if len(devices) == 1 else "home"
         self.open(previous)
         return False
+
+    # -- profiles -----------------------------------------------------------------
+    def _profiles_page(self):
+        if self.profiles_page is None:
+            self.profiles_page = ProfilesPage(self.backend, self._edit_profile)
+            self.stack.add_named(self.profiles_page, "profiles")
+        self.profiles_page.show(self.states, self.active)
+        self.buttons["profiles"] = tab("Profiles", lambda: self.open("profiles"))
+        self.nav.append(self.buttons["profiles"])
+
+    def show_profile(self, active, held):
+        """The devices have the settings of another profile now, or of none."""
+        started = held and active and not self.editing
+        finished = self.editing and not held
+        if (active, bool(held and active)) == (self.active, self.editing):
+            return
+        self.active, self.editing = active, bool(held and active)
+        for view in self.views.values():
+            view.set_sensitive(False)  # it still shows the settings from before
+        self._show_banner()
+        if started and self.views:
+            self.open(next(iter(self.views)))
+        elif finished and "profiles" in self.buttons:
+            self.open("profiles")
+        self.backend.reload()
+
+    def _edit_profile(self, number):
+        self.profiles_page.set_sensitive(False)
+        self.backend.edit_profile(number)
+
+        def late():
+            self.profiles_page.set_sensitive(True)
+            if self.active != number:
+                self.show_error("Your device isn't answering. Move it to wake it up.")
+            return False
+        GLib.timeout_add(EDIT_PATIENCE, late)
+
+    def _finish_profile(self):
+        for view in self.views.values():
+            for page in view.pages.values():
+                page.flush()
+            view.set_sensitive(False)
+        self.backend.finish_profile()
+
+    def _show_banner(self):
+        clear(self.banner)
+        profile = profiles.of(self.active) if self.active and self.views else None
+        self.banner.set_visible(bool(profile))
+        if not profile:
+            return
+        text = label("Changes on these pages only count in this profile." if self.editing else
+                     "It was in front a moment ago. Your normal settings come back in a second.", "hint")
+        text.set_hexpand(True)
+        self.banner.append(label(f"Changing the profile {profile['name']}" if self.editing else f"{profile['name']} is active", "banner-title"))
+        self.banner.append(text)
+        if self.editing:
+            done = Gtk.Button(label="Done", valign=Gtk.Align.CENTER)
+            done.add_css_class("primary")
+            done.add_css_class("small")
+            done.connect("clicked", lambda *_: self._finish_profile())
+            self.banner.append(done)
 
     def _sound_pages(self):
         """The purple pages. They stay the same while a device stays connected, so a test isn't interrupted."""

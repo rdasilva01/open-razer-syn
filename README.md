@@ -17,6 +17,7 @@ A settings app for Razer devices on Linux, in the black-and-green style of Razer
 - **Buttons**: give a mouse button another click, a key or shortcut, a media key or a DPI stage, or turn it off
 - **Lighting**: effects, colours, brightness and light zones
 - **Power**: battery level, sleep timer, low power mode
+- **Profiles**: other settings while a certain game is in front, for all devices, and back to normal afterwards
 - **Battery icons** in the top bar: seven designs, for each device separately, also after a restart
 - **Device**: firmware, driver and USB details
 - **Headsets and microphones that OpenRazer doesn't support**: volume, mute and a test, on simple purple pages
@@ -24,6 +25,8 @@ A settings app for Razer devices on Linux, in the black-and-green style of Razer
 Each device only shows what it supports. For example, the Viper V3 Pro SE has no lights, so it has no Lighting tab.
 
 ![The Buttons page with three changed buttons](docs/buttons.png)
+
+![The Profiles page with two games](docs/profiles.png)
 
 ![The Lighting page with a keyboard and the wave effect](docs/lighting.png)
 
@@ -83,6 +86,27 @@ If the app says that Linux doesn't let it press keys, run this and restart your 
 
 This lets programs you start press keys for you.
 
+## Profiles
+
+A profile belongs to one or more games. It has its own DPI stages, polling rate, scroll wheel options, mouse buttons and
+lighting for every device. Choose a Steam game or any program that is open, then press “Change these settings”: the
+pages of your devices now change the profile until you press “Done”.
+
+The switch takes about a second. When you leave the game, your normal settings come back after two seconds, so a quick
+Alt+Tab changes nothing. Changes you make with the DPI button in a game only last until you leave it. The sleep timer
+and low power mode are not part of a profile.
+
+A small program does this. It starts with your session, but only while you have a profile, and does nothing until
+another window comes to the front:
+
+    systemctl --user status open-razer-syn-profiles    # is it running?
+
+Before it changes anything, it writes your normal settings to `~/.local/state/open-razer-syn/normal.json`. So they also
+come back after a crash or a power cut, and when a mouse was asleep at the end of a game.
+
+Games are recognised through X11. In a Wayland session this works for games that run through XWayland, like the Windows
+games of Steam, but not for games that use Wayland directly.
+
 ## Battery icons
 
 ![The seven designs of the battery icon](docs/battery-icons.png)
@@ -123,10 +147,15 @@ the answer in `$XDG_RUNTIME_DIR/razer-headset-battery.json`, so they don't ask t
 | `open_razer_syn/barracuda.py` | Battery of the Barracuda X |
 | `open_razer_syn/buttons.py` | What each mouse button does, and the file that keeps it |
 | `open_razer_syn/helper.py` | Runs in the background while a mouse button is changed |
+| `open_razer_syn/profiles.py` | What is in a profile, and the files that keep it |
+| `open_razer_syn/profiles_page.py` | The Profiles page |
+| `open_razer_syn/switcher.py` | Switches the profiles in the background |
+| `open_razer_syn/games.py` | Finds Steam games and recognises a program by its window |
+| `open_razer_syn/windows.py` | Asks X11 which window is in front |
 | `open_razer_syn/battery_icons.py` | The designs of the battery icons, and the file that keeps the settings |
 | `open_razer_syn/battery_card.py` | The battery cards on the Power pages |
 | `open_razer_syn/tray.py` | Shows the battery icons in the background |
-| `open_razer_syn/service.py` | Starts and removes these two background programs |
+| `open_razer_syn/service.py` | Starts and removes the background programs |
 | `open_razer_syn/window.py` | Window, dashboard, settings and messages |
 | `open_razer_syn/pages.py` | The pages for one device |
 | `open_razer_syn/widgets.py` | Sliders, cards, buttons, battery ring and device pictures |
@@ -153,6 +182,7 @@ The tests click through the app with simulated devices. They need the OpenRazer 
     export OPENRAZER_SOURCE=~/openrazer
     tests/simulate.sh "razerviperv3prosewireless razerbasiliskv3" python3 tests/test_app.py
     tests/simulate.sh razerviperv3prosewireless python3 tests/test_buttons.py
+    tests/simulate.sh "razerviperv3prosewireless razerbasiliskv3" python3 tests/test_profiles.py
     tests/simulate.sh razerviperv3prosewireless python3 tests/test_sound.py
     tests/simulate.sh razerviperv3prosewireless python3 tests/test_tray.py
     tests/simulate.sh razerviperv3prosewireless python3 tests/test_timing.py

@@ -13,13 +13,13 @@ COMMAND="$HOME/.local/bin/open-razer-syn"
 
 if [ "$1" = "--remove" ]; then
     rm -f "$DESKTOP" "$ICONS"/*/apps/"$ID.png" "$ICONS/scalable/apps/$ID.svg" "$COMMAND"
-    for HELPER in open-razer-syn-buttons.service open-razer-syn-battery-icons.service; do
+    for HELPER in open-razer-syn-profiles.service open-razer-syn-buttons.service open-razer-syn-battery-icons.service; do
         [ -f "$UNITS/$HELPER" ] || continue
         systemctl --user disable --now "$HELPER" 2>/dev/null || true
         rm -f "$UNITS/$HELPER"
         systemctl --user daemon-reload 2>/dev/null || true
     done
-    echo "Removed from the app menu. Mouse buttons work as usual again and the battery icons are gone."
+    echo "Removed from the app menu. Mouse buttons work as usual again, and the profiles and battery icons are gone."
     exit 0
 fi
 

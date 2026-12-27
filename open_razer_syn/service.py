@@ -1,9 +1,9 @@
-"""Starts the two background programs with your session, and removes them when they have nothing to do."""
+"""Starts the background programs with your session, and removes them when they have nothing to do."""
 import os
 import subprocess
 import threading
 
-from . import __version__, battery_icons, buttons
+from . import __version__, battery_icons, buttons, profiles
 
 FOLDER = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 
@@ -18,14 +18,14 @@ def _systemctl(*arguments, check=None):
 
 
 class Service:
-    def __init__(self, name, title, what, module, needed):
+    def __init__(self, name, title, what, module, needed, after=""):
         self.name, self.what, self.needed, self._lock = f"open-razer-syn-{name}.service", what, needed, threading.Lock()
         # The version is in there so that a new version of the app also restarts them.
         self.text = f"""# Open Razer Syn {__version__}
 [Unit]
 Description={title} for Open Razer Syn
 PartOf=graphical-session.target
-After=graphical-session.target
+After=graphical-session.target{after}
 
 [Service]
 Type=notify
@@ -69,5 +69,10 @@ WantedBy=graphical-session.target
                 _systemctl("daemon-reload")
 
 
-BUTTONS = Service("buttons", "Mouse buttons", "the helper for the buttons", "helper", lambda: any(d["buttons"] for d in buttons.load()))
+BUTTONS = Service("buttons", "Mouse buttons", "the helper for the buttons", "helper",
+                  # also while a profile might need it, so that switching is quick
+                  lambda: any(d["buttons"] for d in buttons.load()) or any(
+                      d["settings"].get("buttons") for devices in [profiles.load_normal(), *(p["devices"] for p in profiles.load())] for d in devices))
 ICONS = Service("battery-icons", "Battery icons", "the program for the battery icons", "tray", lambda: any(i["show"] for i in battery_icons.load()))
+PROFILES = Service("profiles", "Profiles", "the program that switches profiles", "switcher",
+                   lambda: bool(profiles.load() or profiles.load_normal()), after=" openrazer-daemon.service")  # stops before OpenRazer does

@@ -10,7 +10,9 @@ from collections import OrderedDict
 
 from gi.repository import Gio, GLib
 
-from . import barracuda, battery_icons, buttons, service, sound, startup
+from . import barracuda, battery_icons, buttons, profiles, service, sound, startup
+
+SWITCHER = ("org.openrazersyn.Profiles", "/org/openrazersyn/profiles", "org.openrazersyn.Profiles")  # see switcher.py
 
 # (method on the OpenRazer client, label, number of colours, extra setting)
 EFFECTS = [
@@ -86,21 +88,27 @@ def read_zones(device):
             traceback.print_exc()
         if not effects and brightness is None:
             continue
-        current, colours = None, []
+        current, colours, extra = None, [], None
         try:
             current = _camel_to_snake(str(target.effect))
             raw = bytes(target.colors)
             colours = [tuple(raw[i:i + 3]) for i in range(0, len(raw) - 2, 3)]
+            setting = EFFECT_INFO[current][3] if current in effects else None
+            extra = (int(target.wave_dir if setting == "direction" else target.speed) or None) if setting else None
         except Exception:
             pass  # some devices cannot report their current effect
         zones.append({"id": zone, "label": label, "effects": effects, "brightness": brightness,
-                      "effect": current if current in effects else None, "colours": colours})
+                      "effect": current if current in effects else None, "colours": colours, "extra": extra})
     return zones
 
 
 def not_answering(error):
     """A wireless device that sleeps or is out of reach makes OpenRazer time out."""
     return "timed out" in str(error) or "TimeoutError" in str(error)
+
+
+def usb_of(device):
+    return f"{int(getattr(device, '_vid', 0)):04X}:{int(getattr(device, '_pid', 0)):04X}"
 
 
 def is_awake(device):
@@ -137,14 +145,13 @@ def read_device(device):
                 traceback.print_exc()
             return None
 
-    vid, pid = getattr(device, "_vid", 0), getattr(device, "_pid", 0)
     state = {
         "serial": str(device.serial),
         "name": str(device.name),
         "type": str(device.type),
         "firmware": get("firmware_version", lambda: str(device.firmware_version)),
         "driver": str(device.driver_version),
-        "usb": f"{int(vid):04X}:{int(pid):04X}",
+        "usb": usb_of(device),
         "dpi": get("dpi", lambda: tuple(device.dpi)),
         "max_dpi": get("dpi", lambda: int(device.max_dpi)),
         "available_dpi": get("available_dpi", lambda: [int(d) for d in device.available_dpi]),
@@ -298,14 +305,20 @@ class SoundBackend(Jobs):
 class Backend(Jobs):
     """Everything that goes through OpenRazer."""
 
-    def __init__(self, on_devices, on_problem, on_error):
+    def __init__(self, on_devices, on_problem, on_error, on_profile):
         super().__init__(on_error)
-        self._on_devices, self._on_problem = on_devices, on_problem
+        self._on_devices, self._on_problem, self._on_profile = on_devices, on_problem, on_profile
+        self.editing = None  # the profile that every change goes into
         self._manager = None
         self._devices = {}
         self._submit("buttons", service.BUTTONS.sync)  # e.g. after the folder was moved
         self._submit("icons", service.ICONS.sync)
-        bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+        self._submit("profiles", service.PROFILES.sync)
+        self._bus = bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+        bus.signal_subscribe(SWITCHER[2], SWITCHER[2], "Changed", SWITCHER[1], None, Gio.DBusSignalFlags.NONE,
+                             lambda *arguments: self._profile_changed(*arguments[-1].unpack()))
+        Gio.bus_watch_name_on_connection(bus, SWITCHER[0], Gio.BusNameWatcherFlags.NONE, lambda *_: self._ask_profile(),
+                                         lambda *_: self._profile_changed("", False))
         for signal in ("device_added", "device_removed"):
             bus.signal_subscribe("org.razer", "razer.devices", signal, "/org/razer", None,
                                  Gio.DBusSignalFlags.NONE, lambda *_: self.reload())
@@ -348,6 +361,7 @@ class Backend(Jobs):
             device = self._devices.get(serial)
             if device is not None:
                 function(device, *arguments)
+                self._keep(device)
         self._submit((serial, key), job)
 
     def method(self, serial, key, name, value):
@@ -370,8 +384,80 @@ class Backend(Jobs):
     def save_buttons(self, name, usb, actions):
         def job():
             buttons.save(name, same_mouse(usb), actions)
+            for device in self._devices.values():
+                if usb_of(device) == usb:
+                    self._keep(device)
             service.BUTTONS.sync()
         self._submit(("buttons", usb), job)
+
+    # -- profiles --------------------------------------------------------------
+    def _keep(self, device):
+        """While a profile is being changed, every change also goes into it."""
+        if self.editing:
+            profiles.store(self.editing, device)
+
+    def _ask_profile(self):
+        def answered(bus, result):
+            try:
+                self._profile_changed(*bus.call_finish(result).unpack())
+            except GLib.Error:
+                pass  # it stopped again; the watch tells
+        self._bus.call(*SWITCHER, "State", None, None, Gio.DBusCallFlags.NO_AUTO_START, 3000, None, answered)
+
+    def _profile_changed(self, active, held):
+        self.editing = active if held and active else None
+        self._on_profile(active, held)
+
+    def _switcher(self, method, values=None):
+        self._bus.call_sync(*SWITCHER, method, values, None, Gio.DBusCallFlags.NO_AUTO_START, 5000, None)
+
+    def add_profile(self, program, callback):
+        """A new profile that starts with the present settings of every device."""
+        def job():
+            number = profiles.add(program)
+            try:
+                self._complete(number)
+            finally:  # also when a device is asleep; it gets into the profile later
+                GLib.idle_add(callback, number)
+                service.PROFILES.sync()
+        self._submit("add profile", job)
+
+    def _complete(self, number):
+        """Give a profile the present settings of the devices that aren't in it yet."""
+        profile = profiles.of(number)
+        for device in self._devices.values():
+            if profile and not profiles.entry(profile["devices"], usb_of(device)):
+                try:
+                    profiles.store(number, device)
+                except profiles.Asleep:
+                    raise RuntimeError(f"{device.name} is asleep. Move it, then try again") from None
+
+    def edit_profile(self, number):
+        """Switch to a profile until finish_profile(). on_profile tells when the devices are ready."""
+        def job():
+            self._complete(number)
+            service.PROFILES.sync()
+            self._switcher("Hold", GLib.Variant("(s)", (number,)))
+        self._submit("edit profile", job)
+
+    def finish_profile(self):
+        def job():
+            number, self.editing = self.editing, None
+            try:
+                if number:
+                    for device in self._devices.values():  # e.g. the DPI stage chosen with the button on the mouse
+                        profiles.store(number, device)
+            finally:
+                self._switcher("Release")
+        self._submit("finish profile", job)
+
+    def change_profile(self, number, function):
+        """function(profile) changes its name or its games; None deletes it."""
+        def job():
+            profiles.change(number, function) if function else profiles.delete(number)
+            service.PROFILES.sync()
+            service.BUTTONS.sync()
+        self._submit(("profile", number), job)
 
     def read(self, serial, names, callback):
         """Re-read a few values: 'dpi', 'stages' or 'battery'."""

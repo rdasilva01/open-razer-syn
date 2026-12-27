@@ -39,13 +39,19 @@ class Page(Gtk.Box):
     def later(self, key, function):
         """Run function shortly, restarting the wait when called again."""
         if key in self._timers:
-            GLib.source_remove(self._timers[key])
+            GLib.source_remove(self._timers[key][0])
 
         def run():
             del self._timers[key]
             function()
             return False
-        self._timers[key] = GLib.timeout_add(APPLY_DELAY, run)
+        self._timers[key] = GLib.timeout_add(APPLY_DELAY, run), run
+
+    def flush(self):
+        """Do everything that is still waiting right now."""
+        for timer, run in list(self._timers.values()):
+            GLib.source_remove(timer)
+            run()
 
     @property
     def pending(self):
@@ -498,7 +504,8 @@ class LightingPage(Page):
         for zone in state["zones"]:
             colours = list(zone["colours"]) + PRESETS[:3]
             self.choices[zone["id"]] = {"effect": zone["effect"], "colours": colours[:3],
-                                        "extra": {k: v[2] for k, v in EXTRAS.items()}}
+                                        "extra": {k: zone["extra"] if zone["extra"] and zone["effect"] and be.EFFECT_INFO[zone["effect"]][3] == k else v[2]
+                                                  for k, v in EXTRAS.items()}}
         self._show_zone(state["zones"][0]["id"])
 
     def _show_zone(self, zone_id):

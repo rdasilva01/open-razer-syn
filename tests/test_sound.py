@@ -95,7 +95,7 @@ while not (window.views and window.sound_views) and time.monotonic() < deadline:
 look()
 views = {view.name: view for view in window.sound_views.values()}
 check("only Razer devices without OpenRazer support get a purple page", sorted(views), ["Barracuda X", "Seiren V3 Mini"])
-check("they are in the bar next to the others", len(window.buttons), 4)
+check("they are in the bar next to the others", len(window.buttons), 5)
 check("a headset and a microphone are told apart", [views[n].state["type"] for n in sorted(views)], ["headset", "microphone"])
 headset, mic = views["Barracuda X"], views["Seiren V3 Mini"]
 check("the dashboard comes first", (window.current, window.has_css_class("purple")), ("home", False))
@@ -192,7 +192,7 @@ check("a damaged file is replaced", (len(asked), headset.dial.level.get_text()),
 # --- plugging in and out ------------------------------------------------------------------
 save(HEADSET)
 look()
-check("an unplugged microphone disappears", ([v.name for v in window.sound_views.values()], len(window.buttons)), (["Barracuda X"], 3))
+check("an unplugged microphone disappears", ([v.name for v in window.sound_views.values()], len(window.buttons)), (["Barracuda X"], 4))
 check("the other page is still the same one", next(iter(window.sound_views.values())) is headset, True)
 save(HEADSET + MIC)
 look()
@@ -201,7 +201,7 @@ window.show_problem("daemon", "")
 check("without OpenRazer the message is green again", window.has_css_class("purple"), False)
 window.backend.reload()
 run_for(1.2)
-check("... and everything comes back with it", len(window.buttons), 4)
+check("... and everything comes back with it", len(window.buttons), 5)
 log()
 sound.set_volume(51, 30)
 try:
