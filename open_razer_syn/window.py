@@ -1,0 +1,291 @@
+"""The main window: top bar, dashboard, device view, settings and messages."""
+import subprocess
+import time
+
+from gi.repository import GLib, Gtk
+
+from . import __version__
+from .pages import DevicePage, LightingPage, PerformancePage, PowerPage
+from .widgets import Card, DeviceArt, SwitchRow, box, clear, label
+
+LIVE_SECONDS = 3        # how often the DPI is re-read while the Performance page is in front
+BATTERY_SECONDS = 300   # how often the battery is re-read while the window is open
+ASLEEP_SECONDS = 10     # how often a sleeping device is tried again; moving the mouse tries at once
+
+
+def short_name(name):
+    """'Razer Viper V3 Pro SE (Wireless)' -> ('Viper V3 Pro SE', 'Wireless')"""
+    connection = ""
+    if name.endswith(")") and " (" in name:
+        name, connection = name[:-1].rsplit(" (", 1)
+        if connection.lower() not in ("wireless", "wired"):
+            name, connection = f"{name} ({connection})", ""
+    return name.removeprefix("Razer "), connection
+
+
+def tab(text, on_click, *classes):
+    button = Gtk.ToggleButton(label=text.upper())
+    button.add_css_class("tab")
+    for name in classes:
+        button.add_css_class(name)
+    button.connect("clicked", lambda *_: on_click())
+    return button
+
+
+class DeviceView(Gtk.Box):
+    """Sub-navigation, the pages and the status bar for one device."""
+
+    def __init__(self, backend, state):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL)
+        self.backend, self.state = backend, state
+        self.name, self.connection = short_name(state["name"])
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=140, vexpand=True)
+        self.tabs, self.pages = {}, {}
+        if state["asleep"]:
+            self.append(self._sleep_page())
+            return
+        nav = box(classes=("subnav",))
+        for kind in (PerformancePage, LightingPage, PowerPage, DevicePage):
+            if kind.wanted(state):
+                self.pages[kind.title] = page = kind(backend, state)
+                self.stack.add_named(page, kind.title)
+                self.tabs[kind.title] = button = tab(kind.title, lambda t=kind.title: self.open(t))
+                nav.append(button)
+        self.append(nav)
+        self.append(self.stack)
+        self.append(self._status_bar())
+        self.open(next(iter(self.pages)))
+
+    def open(self, title):
+        self.stack.set_visible_child_name(title)
+        for name, button in self.tabs.items():
+            button.set_active(name == title)
+
+    def _sleep_page(self):
+        art = DeviceArt(self.state["type"], width=230, height=300)
+        art.set_colours([])
+        art.set_opacity(.55)
+        title = f"{self.name} is asleep" if self.state["wireless"] else f"{self.name} isn't answering"
+        text = ("Move it or press a button to wake it up. If nothing happens, check that it's switched on and charged."
+                if self.state["wireless"] else "Unplug it and plug it back in.")
+        body = label(text, "message-text", xalign=.5, wrap=True)
+        body.set_justify(Gtk.Justification.CENTER)
+        body.set_max_width_chars(60)
+        page = box(art, label(title, "message-title", xalign=.5, wrap=True), body, vertical=True, spacing=12)
+        page.set_vexpand(True)
+        page.set_valign(Gtk.Align.CENTER)
+        page.set_halign(Gtk.Align.CENTER)
+        return page
+
+    def _status_bar(self):
+        bar = Gtk.CenterBox()
+        bar.add_css_class("statusbar")
+        bar.set_start_widget(box(label("●", "dot"), label(self.name, "status-name"),
+                                 label(self.connection.upper(), "caption"), spacing=10))
+        self.battery = label("", "status-name")
+        self.battery_bar = Gtk.LevelBar(min_value=0, max_value=100, valign=Gtk.Align.CENTER, width_request=64)
+        for offset in ("low", "high", "full"):
+            self.battery_bar.remove_offset_value(offset)
+        if self.state["battery"] is not None:
+            bar.set_end_widget(box(self.battery_bar, self.battery, spacing=10))
+            self.show_battery(self.state["battery"], self.state["charging"])
+        return bar
+
+    def show_battery(self, level, charging):
+        self.battery_bar.set_value(level)
+        for name in ("charging", "low", "medium"):
+            self.battery_bar.remove_css_class(name)
+        state = "charging" if charging else "low" if level < 20 else "medium" if level < 50 else None
+        if state:
+            self.battery_bar.add_css_class(state)
+        self.battery.set_text(f"{level}%" + (" · Charging" if charging else ""))
+        if "Power" in self.pages:
+            self.pages["Power"].show_battery(level, charging)
+
+
+class Window(Gtk.ApplicationWindow):
+    def __init__(self, application, make_backend):
+        super().__init__(application=application, title="Open Razer Syn", default_width=1160, default_height=720)
+        self.set_size_request(1020, 600)
+        self.add_css_class("syn")
+        self.views, self.manager, self.current = {}, None, "home"
+        self.nav = box(classes=("nav",))
+        self.set_titlebar(self._top_bar())
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=140)
+        self.toast = label("", "toast", xalign=.5, wrap=True)
+        self.revealer = Gtk.Revealer(child=self.toast, halign=Gtk.Align.CENTER, valign=Gtk.Align.END, margin_bottom=64,
+                                     transition_type=Gtk.RevealerTransitionType.CROSSFADE, can_target=False)
+        overlay = Gtk.Overlay(child=self.stack)
+        overlay.add_overlay(self.revealer)
+        self.set_child(overlay)
+        self._message("Looking for your devices…", "")
+        self.backend = make_backend(self.show_devices, self.show_problem, self.show_error)
+        GLib.timeout_add_seconds(LIVE_SECONDS, self._live)
+        GLib.timeout_add_seconds(BATTERY_SECONDS, self._battery)
+        GLib.timeout_add_seconds(ASLEEP_SECONDS, self._wake_up)
+        motion = Gtk.EventControllerMotion(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        motion.connect("motion", lambda *_: self._moved())
+        self.add_controller(motion)
+        self._last_try = 0
+
+    def _top_bar(self):
+        logo = Gtk.Image.new_from_icon_name("org.openrazersyn.App")
+        logo.set_pixel_size(24)
+        self.settings = Gtk.ToggleButton(icon_name="emblem-system-symbolic", tooltip_text="Settings")
+        self.settings.add_css_class("icon-button")
+        self.settings.connect("clicked", lambda *_: self.open("settings"))
+        bar = Gtk.CenterBox()
+        bar.add_css_class("topbar")
+        bar.set_start_widget(box(logo, label("OPEN RAZER SYN", "brand"), spacing=10))
+        bar.set_center_widget(self.nav)
+        bar.set_end_widget(box(self.settings, Gtk.WindowControls(side=Gtk.PackType.END), spacing=8))
+        return Gtk.WindowHandle(child=bar)
+
+    # -- content ------------------------------------------------------------------
+    def _put(self, name, widget):
+        old = self.stack.get_child_by_name(name)
+        if old:
+            self.stack.remove(old)
+        self.stack.add_named(widget, name)
+
+    def show_devices(self, states, manager):
+        previous = self.current
+        tabs = {s: v.stack.get_visible_child_name() for s, v in self.views.items() if v.pages}
+        self.manager, self.views, self.buttons = manager, {}, {}
+        clear(self.nav)
+        if not states:
+            self._message("No Razer device found",
+                          "Plug in your device or its wireless receiver. It appears here as soon as OpenRazer detects it. "
+                          "If it stays empty, OpenRazer may not support your device yet.")
+            self._settings_page()
+            return False
+        self.buttons["home"] = tab("Dashboard", lambda: self.open("home"))
+        self.nav.append(self.buttons["home"])
+        for state in states:
+            view = DeviceView(self.backend, state)
+            self.views[state["serial"]] = view
+            if tabs.get(state["serial"]) in view.pages:
+                view.open(tabs[state["serial"]])
+            self._put(state["serial"], view)
+            self.buttons[state["serial"]] = button = tab(view.name, lambda s=state["serial"]: self.open(s))
+            self.nav.append(button)
+        self._put("home", self._dashboard())
+        self._settings_page()
+        if previous not in self.buttons and previous != "settings" or previous == "home" and len(states) == 1:
+            previous = states[0]["serial"] if len(states) == 1 else "home"
+        self.open(previous)
+        return False
+
+    def open(self, name):
+        self.current = name
+        self.stack.set_visible_child_name(name)
+        for key, button in getattr(self, "buttons", {}).items():
+            button.set_active(key == name)
+        self.settings.set_active(name == "settings")
+
+    def _dashboard(self):
+        tiles = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER,
+                            column_spacing=20, row_spacing=20, homogeneous=True,
+                            max_children_per_line=min(len(self.views), 4))
+        for serial, view in self.views.items():
+            state = view.state
+            details = [view.connection or state["type"].capitalize()]
+            if state["asleep"]:
+                details.append("Asleep" if state["wireless"] else "Not answering")
+            elif state["battery"] is not None:
+                details.append(f"{state['battery']}% battery")
+            art = DeviceArt(state["type"], width=230, height=210, lit=bool(state["zones"]))
+            tile = Gtk.Button(child=box(art, label(view.name, "tile-name", xalign=.5, wrap=True),
+                                        label(" · ".join(details), "hint", xalign=.5), vertical=True, spacing=4))
+            tile.add_css_class("tile")
+            tile.connect("clicked", lambda _b, s=serial: self.open(s))
+            tiles.append(tile)
+            tile.get_parent().set_focusable(False)
+        page = box(label("YOUR DEVICES", "heading", xalign=.5), tiles, vertical=True, spacing=24)
+        page.set_valign(Gtk.Align.CENTER)
+        return Gtk.ScrolledWindow(child=page)
+
+    def _settings_page(self):
+        options = Card("Lighting")
+        options.append(SwitchRow("Sync lighting effects", "Use the same effect on every device that supports it.",
+                                 self.manager["sync"], lambda v: self.backend.manager_option("sync_effects", v)))
+        options.append(Gtk.Separator())
+        options.append(SwitchRow("Turn lights off with the screensaver", None, self.manager["screensaver"],
+                                 lambda v: self.backend.manager_option("turn_off_on_screensaver", v)))
+        about = Card("About")
+        about.append(label(f"Open Razer Syn {__version__} · OpenRazer {self.manager['version']}", "row-title", wrap=True))
+        about.append(label("An independent app for OpenRazer. Not made, supported or approved by Razer Inc.", "hint", wrap=True))
+        page = box(label("SETTINGS", "heading"), options, about, vertical=True, spacing=16)
+        page.set_size_request(560, -1)
+        page.set_halign(Gtk.Align.CENTER)
+        page.set_margin_top(40)
+        self._put("settings", Gtk.ScrolledWindow(child=page))
+
+    def _message(self, title, text, button=None):
+        page = box(label(title, "message-title", xalign=.5, wrap=True), vertical=True, spacing=14, classes=("message",))
+        if text:
+            body = label(text, "message-text", xalign=.5, wrap=True)
+            body.set_justify(Gtk.Justification.CENTER)
+            body.set_max_width_chars(60)
+            page.append(body)
+        if button:
+            page.append(button)
+        page.set_valign(Gtk.Align.CENTER)
+        page.set_halign(Gtk.Align.CENTER)
+        self._put("message", page)
+        self.stack.set_visible_child_name("message")
+
+    def show_problem(self, problem, _detail):
+        clear(self.nav)
+        self.views, self.buttons = {}, {}
+        if problem == "missing":
+            self._message("OpenRazer isn't installed", "Install OpenRazer first (the openrazer-meta package), then start this app again.")
+            return False
+        start = Gtk.Button(label="Start OpenRazer", halign=Gtk.Align.CENTER)
+        start.add_css_class("primary")
+
+        def run(button):
+            button.set_sensitive(False)
+            subprocess.Popen(["systemctl", "--user", "start", "openrazer-daemon"])
+            GLib.timeout_add_seconds(2, lambda: self.backend.reload())
+        start.connect("clicked", run)
+        self._message("OpenRazer isn't running", "The background service that talks to your device has stopped.", start)
+        return False
+
+    def show_error(self, text):
+        self.toast.set_text(f"That change didn't go through: {text}")
+        self.revealer.set_reveal_child(True)
+        GLib.timeout_add_seconds(6, lambda: self.revealer.set_reveal_child(False))
+        return False
+
+    # -- live values ----------------------------------------------------------------
+    def _wake_up(self):
+        for serial, view in self.views.items():
+            if view.state["asleep"]:
+                self._last_try = time.monotonic()
+                self.backend.check_awake(serial)
+        return True
+
+    def _moved(self):
+        if time.monotonic() - self._last_try > 1 and not self.backend.busy:
+            self._wake_up()
+
+    def _live(self):
+        view = self.views.get(self.current)
+        if view and view.pages and self.is_active() and not self.backend.busy and view.stack.get_visible_child_name() == "Performance" and view.state["dpi"]:
+            page = view.pages["Performance"]
+            changes = page.changes
+            self.backend.read(self.current, ("dpi", "stages"), lambda _serial, values: page.live(values, changes))
+        return True
+
+    def _battery(self):
+        for serial, view in self.views.items():
+            if view.state["battery"] is not None:
+                self.backend.read(serial, ("battery",), self._battery_values)
+        return True
+
+    def _battery_values(self, serial, values):
+        view = self.views.get(serial)
+        if view and "battery" in values:
+            view.show_battery(values["battery"], values["charging"])
+        return False

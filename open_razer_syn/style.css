@@ -1,0 +1,95 @@
+@define-color green #44d62c;
+@define-color bg #0b0b0b;
+@define-color panel #161616;
+@define-color line #2a2a2a;
+@define-color text #f2f2f2;
+@define-color muted #a0a0a0;
+
+window.syn { background-color: @bg; color: @text; font-family: "Ubuntu Sans", "Ubuntu", "Noto Sans", sans-serif; font-size: 14px; }
+window.syn > * { background-image: radial-gradient(ellipse at 50% 112%, alpha(@green, .13), transparent 58%); }
+
+.topbar { background: #000; border-bottom: 1px solid #1f1f1f; min-height: 52px; padding: 0 10px 0 18px; }
+.brand { font-family: "Nimbus Sans Narrow", "Liberation Sans Narrow", "DejaVu Sans Condensed", sans-serif; font-weight: 700; font-size: 16px; letter-spacing: 3px; }
+windowcontrols button { background: none; border: none; box-shadow: none; color: @muted; min-width: 30px; min-height: 30px; padding: 0; }
+windowcontrols button:hover { color: @text; background: #1e1e1e; }
+
+.tab { font-family: "Nimbus Sans Narrow", "Liberation Sans Narrow", "DejaVu Sans Condensed", sans-serif; font-weight: 700; font-size: 14px; letter-spacing: 1.6px;
+  color: @muted; background: none; border: none; border-radius: 0; box-shadow: inset 0 0 0 transparent; outline-offset: -4px; padding: 0 18px; min-height: 52px; transition: color 120ms, box-shadow 120ms; }
+.tab:hover { color: @text; background: none; }
+.tab:checked { color: @green; background: linear-gradient(to top, alpha(@green, .16), transparent 60%); box-shadow: inset 0 -3px 0 @green; }
+.subnav { background: #121212; border-bottom: 1px solid #1f1f1f; padding: 0 24px; }
+.subnav .tab { min-height: 44px; font-size: 13px; }
+.icon-button { background: none; border: none; box-shadow: none; color: @muted; min-width: 34px; min-height: 34px; padding: 0; }
+.icon-button:hover { color: @text; background: #1e1e1e; }
+.icon-button:checked { color: @green; background: alpha(@green, .14); }
+
+.page { padding: 24px; }
+.card { background: alpha(@panel, .94); border: 1px solid @line; border-top: 2px solid alpha(@green, .75); border-radius: 3px; padding: 18px; }
+.card-title { color: @green; font-family: "Nimbus Sans Narrow", "Liberation Sans Narrow", "DejaVu Sans Condensed", sans-serif; font-weight: 700; font-size: 15px; letter-spacing: 1.8px; }
+.hint { color: @muted; font-size: 13px; }
+.notice { color: #ffcc55; }
+.row-title { font-size: 14px; }
+.value { font-weight: 700; min-width: 56px; }
+.caption { color: @muted; font-size: 12px; font-weight: 700; letter-spacing: 1.6px; }
+.axis { color: @muted; font-weight: 700; min-width: 12px; }
+.big-number, .dial-number, .heading, .message-title { font-family: "Nimbus Sans Narrow", "Liberation Sans Narrow", "DejaVu Sans Condensed", sans-serif; font-weight: 700; }
+.big-number { font-size: 34px; letter-spacing: 1px; }
+.dial-number { font-size: 46px; }
+.heading { font-size: 22px; letter-spacing: 4px; }
+separator { background: @line; min-height: 1px; }
+
+.stage { padding: 8px; border: 1px solid transparent; border-radius: 3px; background: #1c1c1c; }
+.stage.active { border-color: alpha(@green, .7); background: alpha(@green, .09); }
+.stage-number { min-width: 30px; min-height: 30px; padding: 0; border-radius: 3px; background: #2a2a2a; border: none; box-shadow: none; color: @text; font-weight: 700; }
+.stage-number:hover { background: #3a3a3a; }
+.stage.active .stage-number { background: @green; color: #000; }
+.remove { min-width: 26px; min-height: 26px; padding: 0; background: none; border: none; box-shadow: none; color: #8a8a8a; }
+.remove:hover { color: #ff5050; background: #2a2a2a; }
+.remove:disabled { opacity: .25; }
+entry.number { background: #0d0d0d; border: 1px solid #333; border-radius: 3px; min-height: 30px; padding: 0 6px; font-weight: 700; color: @text; outline: none; box-shadow: none; }
+entry.number:focus-within { border-color: @green; }
+
+scale { padding: 4px 8px; min-height: 22px; }
+scale trough { background: #3a3a3a; border: none; min-height: 4px; border-radius: 2px; outline: none; }
+scale highlight { background: @green; border: none; margin: 0; min-height: 4px; border-radius: 2px; }
+scale slider { background: #0b0b0b; border: 3px solid @green; box-shadow: 0 0 8px alpha(@green, .55); min-width: 10px; min-height: 10px; margin: -7px; border-radius: 50%; }
+scale:hover slider { box-shadow: 0 0 12px alpha(@green, .9); }
+scale:focus-visible slider { outline: 2px solid #fff; outline-offset: 2px; }
+
+flowboxchild { padding: 0; background: none; }
+.segment { background: #222; border: 1px solid #333; border-radius: 3px; box-shadow: none; color: #d8d8d8; min-height: 36px; padding: 0 10px; font-weight: 600; transition: all 120ms; }
+.segment:hover { border-color: #5a5a5a; background: #2a2a2a; }
+.segment:checked { background: alpha(@green, .16); border-color: @green; color: @green; }
+.ghost { background: none; border: 1px dashed #4a4a4a; border-radius: 3px; box-shadow: none; color: #d0d0d0; min-height: 36px; }
+.ghost:hover { border-color: @green; color: @green; background: none; }
+.primary { background: @green; color: #000; border: none; border-radius: 3px; box-shadow: none; font-weight: 700; min-height: 40px; padding: 0 28px; }
+.primary:hover { background: #5cec44; }
+switch { background: #3a3a3a; border: none; border-radius: 12px; min-width: 44px; min-height: 22px; }
+switch:checked { background: @green; }
+switch slider { background: #f2f2f2; border: none; box-shadow: none; min-width: 18px; min-height: 18px; margin: 2px; border-radius: 50%; }
+.swatch { padding: 0; min-width: 20px; min-height: 20px; border-radius: 3px; border: 1px solid #444; background: none; box-shadow: none; }
+.swatch:hover { border-color: #fff; }
+colorbutton > button { background: #0d0d0d; border: 1px solid #333; border-radius: 3px; box-shadow: none; padding: 5px; min-height: 26px; }
+colorbutton > button:hover { border-color: @green; }
+
+.tile { background: alpha(@panel, .94); border: 1px solid @line; border-radius: 4px; box-shadow: none; padding: 20px; min-width: 230px; color: @text; transition: all 140ms; }
+.tile:hover { border-color: @green; box-shadow: 0 0 22px alpha(@green, .22); }
+.tile-name { font-size: 17px; font-weight: 700; }
+
+.statusbar { background: #000; border-top: 1px solid #1f1f1f; min-height: 44px; padding: 0 24px; }
+.status-name { font-weight: 700; }
+.dot { color: @green; font-size: 10px; }
+levelbar trough { background: #2a2a2a; border: none; border-radius: 3px; min-height: 8px; padding: 0; }
+levelbar block { min-height: 8px; border: none; border-radius: 3px; }
+levelbar block.empty { background: none; }
+levelbar block.filled { background: @green; }
+levelbar.low block.filled { background: #ff4040; }
+levelbar.medium block.filled { background: #ffcc00; }
+levelbar.charging block.filled { background: #00d1ff; }
+
+.message { padding: 40px; }
+.message-title { font-size: 28px; }
+.message-text { color: @muted; font-size: 15px; }
+.toast { background: #2a1414; border: 1px solid #a33; border-radius: 4px; padding: 12px 18px; color: #ffd9d9; }
+button:focus-visible, switch:focus-visible { outline: 2px solid alpha(#fff, .85); outline-offset: 1px; }
+.tab:focus-visible { outline-offset: -5px; }
