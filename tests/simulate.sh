@@ -7,6 +7,7 @@ trap 'chmod -R u+rwX "$W"; rm -rf "$W"' EXIT  # the simulated files are read-onl
 mkdir -p "$W"/{test,run,log,bin,run-user,home/.config/openrazer}
 # The app may not start or stop real background programs: this only writes down what it asked for.
 printf '#!/bin/sh\necho "$*" >>"%s/systemctl.log"\n' "$W" >"$W/bin/systemctl"; chmod +x "$W/bin/systemctl"
+printf '#!/bin/sh\necho "systemd-run $*" >>"%s/systemctl.log"\n' "$W" >"$W/bin/systemd-run"; chmod +x "$W/bin/systemd-run"
 cp "$OPENRAZER_SOURCE/daemon/resources/razer.conf" "$W/home/.config/openrazer/"
 # No real headset, microphone or loudspeaker either. SYN_SOUND_DEVICES is a Python list, see tests/pretend_sound.py.
 for tool in pw-dump pw-cat wpctl; do cp "$HERE/pretend_sound.py" "$W/bin/$tool"; chmod +x "$W/bin/$tool"; done

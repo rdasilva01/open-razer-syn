@@ -10,7 +10,7 @@ from collections import OrderedDict
 
 from gi.repository import Gio, GLib
 
-from . import barracuda, buttons, service, sound, startup
+from . import barracuda, battery_icons, buttons, service, sound, startup
 
 # (method on the OpenRazer client, label, number of colours, extra setting)
 EFFECTS = [
@@ -257,6 +257,13 @@ class Jobs:
                 self.reload()  # show what the device really uses
             self._running = False
 
+    def save_icon(self, icon):
+        """The battery icon of one device, see battery_icons.py."""
+        def job():
+            battery_icons.save({**icon, "usb": sorted({usb for own in icon["usb"] for usb in same_mouse(own)})})
+            service.ICONS.sync()
+        self._submit(("icon", tuple(icon["usb"])), job)
+
     @property
     def busy(self):
         return self._running or bool(self._jobs)
@@ -279,7 +286,7 @@ class SoundBackend(Jobs):
         for state in states:
             if state["usb"] == barracuda.USB:
                 if not (self._asking and self._asking.is_alive()):
-                    self._asking = threading.Thread(target=barracuda.refresh, daemon=True)
+                    self._asking = threading.Thread(target=barracuda.refresh)  # not a daemon: it has to finish
                     self._asking.start()
                 state["battery"], state["battery_allowed"] = barracuda.last(), barracuda.allowed()
         GLib.idle_add(self._on_sounds, states)
@@ -296,7 +303,8 @@ class Backend(Jobs):
         self._on_devices, self._on_problem = on_devices, on_problem
         self._manager = None
         self._devices = {}
-        self._submit("buttons", service.sync)  # e.g. after the folder was moved
+        self._submit("buttons", service.BUTTONS.sync)  # e.g. after the folder was moved
+        self._submit("icons", service.ICONS.sync)
         bus = Gio.bus_get_sync(Gio.BusType.SESSION)
         for signal in ("device_added", "device_removed"):
             bus.signal_subscribe("org.razer", "razer.devices", signal, "/org/razer", None,
@@ -362,7 +370,7 @@ class Backend(Jobs):
     def save_buttons(self, name, usb, actions):
         def job():
             buttons.save(name, same_mouse(usb), actions)
-            service.sync()
+            service.BUTTONS.sync()
         self._submit(("buttons", usb), job)
 
     def read(self, serial, names, callback):

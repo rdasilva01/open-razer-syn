@@ -66,6 +66,12 @@ flowboxchild { padding: 0; background: none; }
 .segment { background: #222; border: 1px solid #333; border-radius: 3px; box-shadow: none; color: #d8d8d8; min-height: 36px; padding: 0 10px; font-weight: 600; transition: all 120ms; }
 .segment:hover { border-color: #5a5a5a; background: #2a2a2a; }
 .segment:checked { background: alpha(@green, .16); border-color: @green; color: @green; }
+.design { background: #000; border: 1px solid #333; border-radius: 3px; box-shadow: none; padding: 0; min-width: 34px; min-height: 40px; transition: border-color 120ms; }
+.design:hover { border-color: #5a5a5a; background: #000; }
+.design:checked { border-color: @green; background: alpha(@green, .12); }
+.design-number { color: #f2f2f2; font-weight: 700; font-size: 13px; }
+.design-name { font-size: 13px; font-weight: 700; }
+.off { opacity: .4; }
 .ghost { background: none; border: 1px dashed #4a4a4a; border-radius: 3px; box-shadow: none; color: #d0d0d0; min-height: 36px; }
 .ghost:disabled { opacity: .4; }
 .ghost:hover { border-color: @green; color: @green; background: none; }

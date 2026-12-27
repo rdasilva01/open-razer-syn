@@ -7,31 +7,12 @@ from gi.repository import GLib, Gtk
 from . import __version__
 from .pages import ButtonsPage, DevicePage, LightingPage, PerformancePage, PowerPage
 from .sound_page import KINDS, SoundView, sound_name
-from .widgets import PURPLE, Card, DeviceArt, SwitchRow, box, clear, label
+from .widgets import PURPLE, Card, DeviceArt, SwitchRow, box, clear, label, short_name, tab
 
 LIVE_SECONDS = 3        # how often the DPI is re-read while the Performance page is in front
 BATTERY_SECONDS = 300   # how often the battery is re-read while the window is open
 SOUND_SECONDS = 2       # how often volumes and new headsets or microphones are looked up while the window is in front
 ASLEEP_SECONDS = 10     # how often a sleeping device is tried again; moving the mouse tries at once
-
-
-def short_name(name):
-    """'Razer Viper V3 Pro SE (Wireless)' -> ('Viper V3 Pro SE', 'Wireless')"""
-    connection = ""
-    if name.endswith(")") and " (" in name:
-        name, connection = name[:-1].rsplit(" (", 1)
-        if connection.lower() not in ("wireless", "wired"):
-            name, connection = f"{name} ({connection})", ""
-    return name.removeprefix("Razer "), connection
-
-
-def tab(text, on_click, *classes):
-    button = Gtk.ToggleButton(label=text.upper())
-    button.add_css_class("tab")
-    for name in classes:
-        button.add_css_class(name)
-    button.connect("clicked", lambda *_: on_click())
-    return button
 
 
 class DeviceView(Gtk.Box):

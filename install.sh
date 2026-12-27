@@ -8,18 +8,18 @@ DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
 ID=org.openrazersyn.App
 DESKTOP="$DATA/applications/$ID.desktop"
 ICONS="$DATA/icons/hicolor"
-HELPER=open-razer-syn-buttons.service
-UNIT="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$HELPER"
+UNITS="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 COMMAND="$HOME/.local/bin/open-razer-syn"
 
 if [ "$1" = "--remove" ]; then
     rm -f "$DESKTOP" "$ICONS"/*/apps/"$ID.png" "$ICONS/scalable/apps/$ID.svg" "$COMMAND"
-    if [ -f "$UNIT" ]; then  # the helper for the mouse buttons
+    for HELPER in open-razer-syn-buttons.service open-razer-syn-battery-icons.service; do
+        [ -f "$UNITS/$HELPER" ] || continue
         systemctl --user disable --now "$HELPER" 2>/dev/null || true
-        rm -f "$UNIT"
+        rm -f "$UNITS/$HELPER"
         systemctl --user daemon-reload 2>/dev/null || true
-    fi
-    echo "Removed from the app menu. Mouse buttons work as usual again."
+    done
+    echo "Removed from the app menu. Mouse buttons work as usual again and the battery icons are gone."
     exit 0
 fi
 

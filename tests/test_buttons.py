@@ -52,7 +52,7 @@ def asked():
     log = os.environ["SYN_SYSTEMCTL"]
     text = open(log).read().splitlines() if os.path.exists(log) else []
     open(log, "w").close()
-    return [line.removeprefix("--user ").replace(" " + service.NAME, "") for line in text]
+    return [line.removeprefix("--user ").replace(" " + service.BUTTONS.name, "") for line in text]
 
 
 def tree(widget):
@@ -81,7 +81,7 @@ if not view.state["serial"].startswith("XX"):
     sys.exit("These are real devices. Run this test against simulated ones only.")
 page = view.pages["Buttons"]
 settle()
-check("nothing is started while every button is normal", (asked(), os.path.exists(service.path())), ([], False))
+check("nothing is started while every button is normal", (asked(), os.path.exists(service.BUTTONS.path)), ([], False))
 check("the mouse is known by cable and without", backend.same_mouse(VIPER), [CABLE, VIPER])
 
 page.choose("back")
@@ -91,7 +91,7 @@ click("Middle click")
 check("a button can click like another one", buttons.of(VIPER), {"back": {"do": "mouse", "value": "middle"}})
 check("it also counts by cable", buttons.of(CABLE), buttons.of(VIPER))
 check("the helper is started", asked(), ["daemon-reload", "enable", "restart"])
-check("the helper starts from this folder", f"WorkingDirectory={service.FOLDER}\n" in open(service.path()).read(), True)
+check("the helper starts from this folder", f"WorkingDirectory={service.FOLDER}\n" in open(service.BUTTONS.path).read(), True)
 
 page.choose("forward")
 click("Keyboard")
@@ -129,7 +129,7 @@ check("media keys work", (buttons.of(VIPER)["middle"]["value"], page.kind("middl
 page.reset.emit("clicked")
 settle()
 check("everything can be set back", (buttons.load(), page.reset.get_sensitive()), ([], False))
-check("then the helper is removed", (asked()[-2:], os.path.exists(service.path())), (["disable --now", "daemon-reload"], False))
+check("then the helper is removed", (asked()[-2:], os.path.exists(service.BUTTONS.path)), (["disable --now", "daemon-reload"], False))
 buttons.save("A", [VIPER], {"back": {"do": "off"}})
 buttons.save("B", ["1532:0099"], {"back": {"do": "off"}})
 buttons.save("A", [VIPER], {})

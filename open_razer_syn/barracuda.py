@@ -6,19 +6,20 @@ GNU General Public License version 3, see LICENSE-GPL-3. So this file is under v
 Changed: it sends as few commands as possible, and the fallback that estimates the level from the voltage is gone.
 
 Asking this headset too often has been reported to mute it until it is switched off and on. So this asks at most
-once in 11 minutes. The answer is kept in a small file that other battery programs can use and write as well,
-so that several of them together don't ask more often.
+once in 10 minutes, or once a minute when somebody wants to know it now. The answer is kept in a small file, so that
+the app and the battery icon (tray.py) together don't ask more often.
 """
 import binascii
 import fcntl
 import json
+import math
 import os
 import pathlib
 import select
 import time
 
 USB = "1532:0550"
-EVERY = 11 * 60   # s between two questions
+EVERY = 10 * 60   # s between two questions
 SETTLE = 20       # s to leave a receiver alone after it was plugged in
 SHARED = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "razer-headset-battery.json")
 
@@ -31,6 +32,10 @@ def _receiver():
         except OSError:
             continue
     return None
+
+
+def connected():
+    return _receiver() is not None
 
 
 def allowed():
@@ -61,19 +66,35 @@ def _share(values):
     os.replace(new, SHARED)
 
 
-def refresh():
-    """Ask again if the last answer is old enough. Takes a few seconds, so call it from a thread."""
-    receiver, now = _receiver(), time.time()
-    if receiver is None or not allowed() or now - os.stat(receiver).st_ctime < SETTLE:
-        return
+def _before():
+    """What is in the file now, and how many seconds ago the headset was asked."""
     try:
         with open(SHARED, encoding="utf-8") as file:
-            before = json.load(file)
-        if 0 <= now - before["asked"] < EVERY:
-            return
+            found = json.load(file)
+        ago = time.time() - found["asked"]
+        return found, ago if ago >= 0 else math.inf
     except (OSError, ValueError, KeyError, TypeError):
-        before = {"waiting": True}
-    _share({**before, "asked": now})  # first, so that nobody else asks at the same time
+        return {"waiting": True}, math.inf
+
+
+def wait(gap=EVERY):
+    """How many seconds until refresh(gap) would ask."""
+    try:
+        plugged_in = time.time() - os.stat(_receiver()).st_ctime
+    except (OSError, TypeError):
+        return 60  # no receiver
+    return max(gap - _before()[1], SETTLE - plugged_in if plugged_in >= 0 else 0, 0)
+
+
+def refresh(gap=EVERY):
+    """Ask again if the last question was at least gap seconds ago. Takes a few seconds, so call it from a thread."""
+    with open(SHARED + ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)  # the app and the battery icon can get here at the same moment
+        receiver = _receiver()
+        if receiver is None or not allowed() or wait(gap) > 0:
+            return
+        now = time.time()
+        _share({**_before()[0], "asked": now})  # first, so that nobody else asks as well
     try:
         answer = _ask(receiver)
     except (OSError, RuntimeError, IndexError):

@@ -1,10 +1,11 @@
-"""The simple purple page for a headset or microphone that OpenRazer doesn't support."""
+"""The simple purple pages for a headset or microphone that OpenRazer doesn't support."""
 import time
 
 from gi.repository import GLib, Gtk
 
 from . import barracuda, sound
-from .widgets import PURPLE, BatteryDial, Card, DeviceArt, SwitchRow, box, clear, label, set_quietly, slider
+from .battery_card import BatteryCard, IconCard
+from .widgets import PURPLE, Card, DeviceArt, SwitchRow, box, label, set_quietly, slider, tab
 
 KINDS = {"headset": "Headset", "microphone": "Microphone", "speaker": "Speaker"}
 APPLY_DELAY = 60   # ms; a volume should follow the slider at once
@@ -75,29 +76,31 @@ class SoundView(Gtk.Box):
                         label(f"This {kind.lower()} only has simple controls here: {works}.", "hint"), spacing=12, classes=("banner",)))
 
         left, right = box(vertical=True, spacing=16), box(vertical=True, spacing=16)
-        self.volume = self.input = self.dial = None
+        self.volume = self.input = self.dial = self.icon = None
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=140, vexpand=True)
+        self.tabs = {}
         if state["output"]:
             self.volume = VolumeCard("Volume", "How loud you hear everything.", "Mute", backend, state["output"])
             left.append(self.volume)
             left.append(self._sound_card())
         if state["input"]:
             self.input = VolumeCard("Microphone", "How loud others hear you.", "Mute the microphone", backend, state["input"])
-            left.append(self.input)
-        if has_battery:
-            right.append(self._battery_card())
-        if state["input"]:
+            (right if state["output"] else left).append(self.input)
             right.append(self._record_card())
-
-        self.art = DeviceArt(state["type"], width=250, height=330)
-        self.art.set_colours([PURPLE])
-        middle = box(self.art, vertical=True)
-        middle.set_hexpand(True)
-        page = box(spacing=24, classes=("page",))
-        page.set_vexpand(True)
-        for column, width in ((left, 380), (middle, 250), (right, 360)):
-            page.append(column if column is middle else
-                        Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, child=column, width_request=width))
-        self.append(page)
+        self._add_page("Sound", left, right)
+        if has_battery:
+            self.dial, self.icon = BatteryCard(PURPLE), IconCard(backend, state["usb"], self.name, state["type"])
+            self.checked = label("", "hint", xalign=.5, wrap=True)
+            self.checked.set_justify(Gtk.Justification.CENTER)
+            self.dial.append(self.checked)
+            self._add_page("Power", box(self.dial, vertical=True), box(self.icon, vertical=True))
+            nav = box(classes=("subnav",))
+            for title in ("Sound", "Power"):
+                self.tabs[title] = tab(title, lambda t=title: self.open(t))
+                nav.append(self.tabs[title])
+            self.append(nav)
+            self.open("Sound")
+        self.append(self.stack)
         bar = Gtk.CenterBox()
         bar.add_css_class("statusbar")
         bar.set_start_widget(box(label("●", "dot"), label(self.name, "status-name"), label(kind.upper(), "caption"), spacing=10))
@@ -106,21 +109,23 @@ class SoundView(Gtk.Box):
         self.append(bar)
         self.show(state)
 
-    # -- cards ----------------------------------------------------------------------
-    def _battery_card(self):
-        card = Card("Battery")
-        self.dial = BatteryDial(size=170, accent=PURPLE)
-        self.level, self.charge = label("", "dial-number", xalign=.5), label("", "caption", xalign=.5)
-        middle = box(self.level, self.charge, vertical=True)
-        middle.set_valign(Gtk.Align.CENTER)
-        overlay = Gtk.Overlay(child=self.dial)
-        overlay.add_overlay(middle)
-        self.checked = label("", "hint", xalign=.5, wrap=True)
-        self.checked.set_justify(Gtk.Justification.CENTER)
-        card.append(overlay)
-        card.append(self.checked)
-        return card
+    def _add_page(self, title, left, right):
+        art = DeviceArt(self.state["type"], width=250, height=330)
+        art.set_colours([PURPLE])
+        middle = box(art, vertical=True)
+        middle.set_hexpand(True)
+        page = box(spacing=24, classes=("page",))
+        for column in (left, middle, right):
+            page.append(column if column is middle else
+                        Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, child=column, width_request=407))
+        self.stack.add_named(page, title)
 
+    def open(self, title):
+        self.stack.set_visible_child_name(title)
+        for name, button in self.tabs.items():
+            button.set_active(name == title)
+
+    # -- cards ----------------------------------------------------------------------
     def _sound_card(self):
         card = Card("Test the sound", "Plays a short, quiet sound.")
         buttons = box(spacing=6)
@@ -213,11 +218,10 @@ class SoundView(Gtk.Box):
     def _show_battery(self, battery, allowed):
         percent = battery["percent"] if battery else None
         self.dial.show_level(percent, bool(battery and battery["charging"]))
-        self.level.set_text("–" if percent is None else f"{percent}%")
-        self.charge.set_text("" if percent is None else "CHARGING" if battery["charging"] else "ON BATTERY")
+        self.icon.show_level(percent, bool(battery and battery["charging"]))
         self.battery.set_text("" if percent is None else f"{percent}%" + (" · Charging" if battery["charging"] else ""))
         at = time.strftime("%H:%M", time.localtime(battery["asked"])) if battery else ""
         self.checked.set_text("Linux doesn't let this app ask the headset yet. The README says how to allow it." if not allowed and percent is None
                               else "Checking …" if not battery
                               else f"The headset is off or didn't answer at {at}." if percent is None
-                              else f"Checked at {at}, about every 10 minutes.")
+                              else f"Checked at {at}, at most every 10 minutes.")

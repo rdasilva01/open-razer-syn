@@ -17,6 +17,7 @@ A settings app for Razer devices on Linux, in the black-and-green style of Razer
 - **Buttons**: give a mouse button another click, a key or shortcut, a media key or a DPI stage, or turn it off
 - **Lighting**: effects, colours, brightness and light zones
 - **Power**: battery level, sleep timer, low power mode
+- **Battery icons** in the top bar: seven designs, for each device separately, also after a restart
 - **Device**: firmware, driver and USB details
 - **Headsets and microphones that OpenRazer doesn't support**: volume, mute and a test, on simple purple pages
 
@@ -30,7 +31,7 @@ Each device only shows what it supports. For example, the Viper V3 Pro SE has no
 | --- | --- |
 | ![The dashboard with three devices](docs/dashboard.png) | ![The Power page with the battery level](docs/power.png) |
 
-![The purple page of a headset with volume, tests and battery](docs/headset.png)
+![The purple page of a headset with volume and tests](docs/headset.png)
 
 The pictures were taken with simulated devices.
 
@@ -56,7 +57,7 @@ OpenRazer, GTK 4.10 or newer and Python 3. On Ubuntu 24.04:
 ## Good to know
 
 - Changes are applied at once, there is no save button.
-- The battery is checked every 5 minutes. The DPI is only followed while the Performance page is in front.
+- The app checks the battery every 5 minutes, the battery icon as often as you choose. The DPI is only followed while the Performance page is in front.
 - Settings are kept after a restart. OpenRazer brings back the DPI, polling rate and lighting. DPI stages, the sleep
   timer and low power mode are kept by the device itself.
 - By default OpenRazer doesn't bring lighting effects back. The app turns that on (`restore_persistence` in
@@ -82,6 +83,21 @@ If the app says that Linux doesn't let it press keys, run this and restart your 
 
 This lets programs you start press keys for you.
 
+## Battery icons
+
+![The seven designs of the battery icon](docs/battery-icons.png)
+
+Switch on “Show it in the top bar” on the Power page of a device. Every device has its own design and its own time
+between two checks. The colour is green, yellow below 50%, red below 20% and light blue while charging. Click on the icon
+to check at once or to open the app. A wireless mouse that sleeps keeps showing its last level.
+
+A small program shows the icons. It starts with your session, but only while an icon is switched on:
+
+    systemctl --user status open-razer-syn-battery-icons    # is it running?
+
+GNOME only shows such icons with the extension “AppIndicator and KStatusNotifierItem Support”. Ubuntu already has it.
+On desktops that don't show text next to an icon, “Symbol and number” has no number.
+
 ## Headsets and microphones
 
 Razer headsets, microphones and speakers that OpenRazer doesn't support are shown in purple. The app can't change
@@ -90,9 +106,8 @@ A recording stays in memory and is gone when you close the app. This needs PipeW
 Linux desktops use today (`pw-dump`, `pw-cat` and `wpctl`).
 
 The battery only works for the Barracuda X (2022) with its wireless receiver (`1532:0550`). Asking this headset too often
-has been reported to mute it, so the app asks about every 10 minutes and only while its window is in front. It keeps
-the answer in `$XDG_RUNTIME_DIR/razer-headset-battery.json`, so other battery programs can use it instead of asking
-again. Linux has to allow it once. Run this, then plug the receiver out and in again:
+has been reported to mute it, so 10 minutes is the shortest time between two checks. The app and the battery icon share
+the answer in `$XDG_RUNTIME_DIR/razer-headset-battery.json`, so they don't ask twice. Linux has to allow it once. Run this, then plug the receiver out and in again:
 
     echo 'SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="0550", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/70-barracuda-battery.rules
     sudo udevadm control --reload
@@ -104,11 +119,14 @@ again. Linux has to allow it once. Run this, then plug the receiver out and in a
 | `open_razer_syn/backend.py` | Talks to OpenRazer in the background |
 | `open_razer_syn/startup.py` | Saves what OpenRazer should do when it starts |
 | `open_razer_syn/sound.py` | Finds headsets and microphones, sets their volume and tests them |
-| `open_razer_syn/sound_page.py` | Their purple page |
+| `open_razer_syn/sound_page.py` | Their purple pages |
 | `open_razer_syn/barracuda.py` | Battery of the Barracuda X |
 | `open_razer_syn/buttons.py` | What each mouse button does, and the file that keeps it |
 | `open_razer_syn/helper.py` | Runs in the background while a mouse button is changed |
-| `open_razer_syn/service.py` | Starts and removes that helper |
+| `open_razer_syn/battery_icons.py` | The designs of the battery icons, and the file that keeps the settings |
+| `open_razer_syn/battery_card.py` | The battery cards on the Power pages |
+| `open_razer_syn/tray.py` | Shows the battery icons in the background |
+| `open_razer_syn/service.py` | Starts and removes these two background programs |
 | `open_razer_syn/window.py` | Window, dashboard, settings and messages |
 | `open_razer_syn/pages.py` | The pages for one device |
 | `open_razer_syn/widgets.py` | Sliders, cards, buttons, battery ring and device pictures |
@@ -136,6 +154,7 @@ The tests click through the app with simulated devices. They need the OpenRazer 
     tests/simulate.sh "razerviperv3prosewireless razerbasiliskv3" python3 tests/test_app.py
     tests/simulate.sh razerviperv3prosewireless python3 tests/test_buttons.py
     tests/simulate.sh razerviperv3prosewireless python3 tests/test_sound.py
+    tests/simulate.sh razerviperv3prosewireless python3 tests/test_tray.py
     tests/simulate.sh razerviperv3prosewireless python3 tests/test_timing.py
     tests/simulate.sh "razerviperv3prosewireless razerbasiliskv3 razerblackwidowv4" python3 tests/test_restart.py
     tests/simulate.sh "razerviperv3prosewireless razerblackwidowv4" python3 tests/screenshot.py /tmp/pictures

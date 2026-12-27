@@ -69,6 +69,25 @@ def set_quietly(widget, value):
     widget.handler_unblock(widget.handler)
 
 
+def short_name(name):
+    """'Razer Viper V3 Pro SE (Wireless)' -> ('Viper V3 Pro SE', 'Wireless')"""
+    connection = ""
+    if name.endswith(")") and " (" in name:
+        name, connection = name[:-1].rsplit(" (", 1)
+        if connection.lower() not in ("wireless", "wired"):
+            name, connection = f"{name} ({connection})", ""
+    return name.removeprefix("Razer "), connection
+
+
+def tab(text, on_click, *classes):
+    button = Gtk.ToggleButton(label=text.upper())
+    button.add_css_class("tab")
+    for name in classes:
+        button.add_css_class(name)
+    button.connect("clicked", lambda *_: on_click())
+    return button
+
+
 class Card(Gtk.Box):
     def __init__(self, title, hint=None):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=12)

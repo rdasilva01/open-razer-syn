@@ -163,7 +163,7 @@ check("leaving the page stops the recording", (process.poll() is not None, mic.r
 
 # --- battery ----------------------------------------------------------------------------
 check("the headset was asked once, however often the app looked", len(asked), 1)
-check("the page shows the battery", (headset.level.get_text(), headset.charge.get_text()), ("60%", "ON BATTERY"))
+check("the page shows the battery", (headset.dial.level.get_text(), headset.dial.status.get_text()), ("60%", "ON BATTERY"))
 
 
 def later(seconds):
@@ -176,18 +176,18 @@ later(barracuda.EVERY - 30)
 check("it isn't asked again too early", len(asked), 1)
 answer = {"percent": 17, "charging": True}
 later(barracuda.EVERY + 1)
-check("... but after 11 minutes", (len(asked), headset.level.get_text(), headset.charge.get_text()), (2, "17%", "CHARGING"))
+check("... but after 10 minutes", (len(asked), headset.dial.level.get_text(), headset.dial.status.get_text()), (2, "17%", "CHARGING"))
 answer = None
 later(barracuda.EVERY + 1)
-check("a headset that is off is shown as such", (len(asked), headset.level.get_text(), "off or didn't answer" in headset.checked.get_text()), (3, "–", True))
+check("a headset that is off is shown as such", (len(asked), headset.dial.level.get_text(), "off or didn't answer" in headset.checked.get_text()), (3, "–", True))
 barracuda._share({"asked": time.time() - 100, "percent": 44, "charging": False})
 look()
-check("an answer another program got is used", (len(asked), headset.level.get_text()), (3, "44%"))
+check("an answer another program got is used", (len(asked), headset.dial.level.get_text()), (3, "44%"))
 open(barracuda.SHARED, "w").write("{broken")
 answer = {"percent": 50, "charging": None}
 look()
 look()
-check("a damaged file is replaced", (len(asked), headset.level.get_text()), (4, "50%"))
+check("a damaged file is replaced", (len(asked), headset.dial.level.get_text()), (4, "50%"))
 
 # --- plugging in and out ------------------------------------------------------------------
 save(HEADSET)

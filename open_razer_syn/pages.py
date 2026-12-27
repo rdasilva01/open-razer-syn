@@ -5,8 +5,9 @@ from gi.repository import Gdk, GLib, Gtk, Pango
 
 from . import backend as be
 from . import buttons
-from .widgets import (DPI_MIN, GREEN, BatteryDial, Card, DeviceArt, Segmented, SwitchRow, box, clear,
-                      dpi_to_position, label, position_to_dpi, rgb_to_rgba, rgba_to_rgb, set_quietly, slider)
+from .battery_card import BatteryCard, IconCard
+from .widgets import (DPI_MIN, GREEN, Card, DeviceArt, Segmented, SwitchRow, box, clear, dpi_to_position, label,
+                      position_to_dpi, rgb_to_rgba, rgba_to_rgb, set_quietly, short_name, slider)
 
 MAX_STAGES = 5
 APPLY_DELAY = 200  # ms after the last slider movement before the device is changed
@@ -614,16 +615,9 @@ class PowerPage(Page):
 
     def __init__(self, backend, state):
         super().__init__(backend, state)
-        self.dial = BatteryDial()
-        self.level = label("", "dial-number", xalign=.5)
-        self.status = label("", "caption", xalign=.5)
-        middle = box(self.level, self.status, vertical=True)
-        middle.set_valign(Gtk.Align.CENTER)
-        overlay = Gtk.Overlay(child=self.dial, margin_top=8)
-        overlay.add_overlay(middle)
-        card = Card("Battery")
-        card.append(overlay)
-        left = box(card, vertical=True)
+        self.battery = BatteryCard()
+        self.icon = IconCard(backend, state["usb"], short_name(state["name"])[0], state["type"])
+        left = box(self.battery, self.icon, vertical=True, spacing=16)
 
         right = box(vertical=True, spacing=16)
         if state["idle_time"] is not None:
@@ -658,9 +652,8 @@ class PowerPage(Page):
         return card
 
     def show_battery(self, level, charging):
-        self.dial.show_level(level, charging)
-        self.level.set_text(f"{level}%")
-        self.status.set_text("CHARGING" if charging else "LOW BATTERY" if level < 20 else "ON BATTERY")
+        self.battery.show_level(level, charging)
+        self.icon.show_level(level, charging)
 
 
 # --- Device --------------------------------------------------------------------------------
