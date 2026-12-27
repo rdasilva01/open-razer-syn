@@ -46,6 +46,11 @@ separator { background: @line; min-height: 1px; }
 .remove { min-width: 26px; min-height: 26px; padding: 0; background: none; border: none; box-shadow: none; color: #8a8a8a; }
 .remove:hover { color: #ff5050; background: #2a2a2a; }
 .remove:disabled { opacity: .25; }
+button.stage { box-shadow: none; color: @text; font-weight: 400; min-height: 32px; }
+button.stage:hover { background: #242424; }
+button.stage.active, button.stage.active:hover { background: alpha(@green, .09); }
+.changed { color: @green; font-weight: 700; }
+.listening, .listening:hover { border: 1px solid @green; color: @green; background: alpha(@green, .12); }
 entry.number { background: #0d0d0d; border: 1px solid #333; border-radius: 3px; min-height: 30px; padding: 0 6px; font-weight: 700; color: @text; outline: none; box-shadow: none; }
 entry.number:focus-within { border-color: @green; }
 
@@ -61,6 +66,7 @@ flowboxchild { padding: 0; background: none; }
 .segment:hover { border-color: #5a5a5a; background: #2a2a2a; }
 .segment:checked { background: alpha(@green, .16); border-color: @green; color: @green; }
 .ghost { background: none; border: 1px dashed #4a4a4a; border-radius: 3px; box-shadow: none; color: #d0d0d0; min-height: 36px; }
+.ghost:disabled { opacity: .4; }
 .ghost:hover { border-color: @green; color: @green; background: none; }
 .primary { background: @green; color: #000; border: none; border-radius: 3px; box-shadow: none; font-weight: 700; min-height: 40px; padding: 0 28px; }
 .primary:hover { background: #5cec44; }

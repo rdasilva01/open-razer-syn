@@ -1,7 +1,10 @@
-"""The pages for one device: Performance, Lighting, Power and Device."""
-from gi.repository import Gdk, GLib, Gtk
+"""The pages for one device: Performance, Buttons, Lighting, Power and Device."""
+import os
+
+from gi.repository import Gdk, GLib, Gtk, Pango
 
 from . import backend as be
+from . import buttons
 from .widgets import (DPI_MIN, GREEN, BatteryDial, Card, DeviceArt, Segmented, SwitchRow, box, clear,
                       dpi_to_position, label, position_to_dpi, rgb_to_rgba, rgba_to_rgb, set_quietly, slider)
 
@@ -279,6 +282,193 @@ class PerformancePage(Page):
                 self._build_rows()
         if values.get("dpi"):
             self._show_dpi(values["dpi"])
+
+
+# --- Buttons -------------------------------------------------------------------------
+
+MODIFIERS = {29: "Ctrl", 97: "Ctrl", 42: "Shift", 54: "Shift", 56: "Alt", 100: "AltGr", 125: "Super", 126: "Super"}
+KEY_NAMES = {"Return": "Enter", "Escape": "Esc", "BackSpace": "Backspace", "space": "Space", "Page_Up": "Page up",
+             "Page_Down": "Page down", "Caps_Lock": "Caps lock", "ISO_Left_Tab": "Tab"}
+
+
+def key_name(display, code):
+    """What is printed on a key, for the keyboard layout in use."""
+    if code in MODIFIERS:
+        return MODIFIERS[code]
+    found, keys, values = display.map_keycode(code + 8)
+    value = next((v for k, v in zip(keys, values) if k.group == 0 and k.level == 0), 0) if found else 0
+    text = chr(Gdk.keyval_to_unicode(value) or 0)
+    if text.isprintable() and not text.isspace():
+        return text.upper()
+    name = Gdk.keyval_name(value) or f"Key {code}"
+    return KEY_NAMES.get(name, name.replace("_", " "))
+
+
+class KeyPicker(Gtk.Button):
+    """Click it, then press a key or a shortcut."""
+
+    def __init__(self, on_keys):
+        super().__init__()
+        self.add_css_class("ghost")
+        self.on_keys, self.held, self.keys = on_keys, [], None
+        self.connect("clicked", lambda *_: self.stop() if self.keys else self.start())
+        self.connect("unmap", lambda *_: self.stop())
+        self.stop()
+
+    def start(self):
+        window = self.get_root()
+        self.held, self.keys = [], Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        self.keys.connect("key-pressed", lambda _c, _value, code, _state: self.pressed(code - 8))
+        self.keys.connect("key-released", lambda _c, _value, code, _state: self.released(code - 8))
+        window.add_controller(self.keys)
+        window.get_surface().inhibit_system_shortcuts(None)  # so that Super or Alt + Tab can be chosen too
+        self.active = window.connect("notify::is-active", lambda w, _: w.is_active() or self.stop())
+        self.window = window
+        self.add_css_class("listening")
+        self.set_label("Press a key or shortcut now")
+
+    def stop(self):
+        if self.keys:
+            self.window.remove_controller(self.keys)
+            self.window.disconnect(self.active)
+            if self.window.get_surface():
+                self.window.get_surface().restore_system_shortcuts()
+        self.keys = None
+        self.remove_css_class("listening")
+        self.set_label("Choose a key or shortcut")
+
+    def pressed(self, code):
+        if code in MODIFIERS:
+            if code not in self.held:
+                self.held.append(code)
+            self.set_label(" + ".join([MODIFIERS[c] for c in self.held] + ["…"]))
+        elif 0 < code <= buttons.MAX_KEY:
+            self._done(self.held + [code])
+        return True
+
+    def released(self, code):
+        if code in self.held:  # only Ctrl, Shift or the like
+            self._done(self.held)
+
+    def _done(self, keys):
+        self.stop()
+        self.on_keys(keys, " + ".join(key_name(self.get_display(), code) for code in keys))
+
+
+class ButtonsPage(Page):
+    title = "Buttons"
+    SPOTS = {"left": (.21, .155), "right": (.60, .115), "middle": (.385, .095), "forward": (.155, .375), "back": (.225, .51)}
+    KINDS = [("default", "Normal"), ("mouse", "Mouse click"), ("keys", "Keyboard"), ("media", "Media"), ("dpi", "DPI"), ("off", "Off")]
+
+    @staticmethod
+    def wanted(state):
+        return state["type"] == "mouse"
+
+    def __init__(self, backend, state):
+        super().__init__(backend, state)
+        self.actions = buttons.of(state["usb"])
+        self.labels = {name: text for name, text, _, _ in buttons.BUTTONS}
+        self.rows, self.reset = {}, Gtk.Button(label="Set all buttons back to normal")
+        self.reset.add_css_class("ghost")
+        self.reset.connect("clicked", lambda *_: self._reset())
+        card = Card("Mouse buttons", "Choose a button, then choose what it does.")
+        for number, name in enumerate(buttons.NAMES, 1):
+            does = label("", "hint", xalign=1)
+            does.set_hexpand(True)
+            does.set_ellipsize(Pango.EllipsizeMode.END)
+            badge = label(str(number), "stage-number", xalign=.5)
+            row = Gtk.Button(child=box(badge, label(self.labels[name], "row-title"), does, spacing=12))
+            row.add_css_class("stage")
+            row.connect("clicked", lambda _b, n=name: self.choose(n))
+            self.rows[name] = row, does
+            card.append(row)
+        card.append(self.reset)
+        card.append(label("Scrolling and the DPI button can't be changed here.", "hint", wrap=True))
+        self.right = box(vertical=True, spacing=16)
+        self.columns(box(card, vertical=True, spacing=16), self.right)
+        self.art.set_markers({name: self.SPOTS[name] for name in buttons.NAMES}, self.choose)
+        self.choose(buttons.NAMES[0])
+
+    def describe(self, name):
+        action = self.actions.get(name)
+        if not action:
+            return buttons.CLICKS[name]
+        if action["do"] == "keys":
+            return str(action.get("label") or "Keyboard")
+        if action["do"] == "dpi":
+            return "DPI: " + buttons.STAGES[action["value"]].lower()
+        return buttons.CLICKS[action["value"]] if action["do"] == "mouse" else "Off"
+
+    def kind(self, name):
+        action = self.actions.get(name, {"do": "default"})
+        return "media" if action.get("value") in [keys for _, keys in buttons.MEDIA] else action["do"]
+
+    def choose(self, name):
+        self.name = name
+        self._show(self.kind(name))
+
+    def _show(self, kind, problem=None):
+        """Show what the chosen button can do. Nothing changes until something is picked."""
+        for name, (row, does) in self.rows.items():
+            does.set_text(self.describe(name))
+            for style, on in ((row, name == self.name), (does, name in self.actions)):
+                (style.add_css_class if on else style.remove_css_class)("active" if style is row else "changed")
+        self.reset.set_sensitive(bool(self.actions))
+        self.art.mark(self.name)
+        clear(self.right)
+        card = Card(self.labels[self.name], "What this button does.")
+        kinds = Segmented([k for k in self.KINDS if k[0] != "dpi" or self.state["stages"]], self._pick_kind, columns=2)
+        kinds.select(kind)
+        card.append(kinds)
+        if problem:
+            card.append(label(problem, "hint", "notice", wrap=True))
+        self.right.append(card)
+        if kind in ("default", "off"):
+            return
+        action = self.actions.get(self.name, {})
+        card = Card(dict(self.KINDS)[kind])
+        if kind in ("keys", "media") and not os.access("/dev/uinput", os.W_OK):
+            card.append(label("Linux doesn't let this app press keys yet. The README says how to allow it.", "hint", "notice", wrap=True))
+        elif kind == "keys":
+            if self.kind(self.name) == "keys":
+                card.append(label(self.describe(self.name), "big-number", xalign=.5, wrap=True))
+            card.append(KeyPicker(lambda keys, text: self._set({"do": "keys", "value": keys, "label": text})))
+            card.append(label("The key stays down for as long as you hold the button.", "hint", wrap=True))
+        else:
+            if kind == "media":
+                options = [(text, text) for text, _ in buttons.MEDIA]
+                current = next((text for text, keys in buttons.MEDIA if keys == action.get("value")), None)
+                keys = dict(buttons.MEDIA)
+                picker = Segmented(options, lambda text: self._set({"do": "keys", "value": keys[text], "label": text}), columns=2)
+            else:
+                options = list((buttons.CLICKS if kind == "mouse" else buttons.STAGES).items())
+                current = self.name if kind == "mouse" and not action else action.get("value")
+                picker = Segmented(options, lambda value: self._set({"do": kind, "value": value}), columns=2 if kind == "mouse" else 1)
+            picker.select(current if kind == self.kind(self.name) else None)
+            card.append(picker)
+        self.right.append(card)
+
+    def _pick_kind(self, kind):
+        if kind in ("default", "off"):
+            self._set({"do": "off"} if kind == "off" else {"do": "mouse", "value": self.name})
+        else:
+            self._show(kind)
+
+    def _set(self, action):
+        new = {**self.actions, self.name: action}
+        if not buttons.can_click(new):
+            self._show(self.kind(self.name), "You still need a left click. Give it to another button first, then change this one.")
+            return
+        self.actions = buttons.clean(new)
+        self._save()
+
+    def _reset(self):
+        self.actions = {}
+        self._save()
+
+    def _save(self):
+        self._show(self.kind(self.name))
+        self.backend.save_buttons(self.state["name"], self.state["usb"], dict(self.actions))
 
 
 # --- Lighting ------------------------------------------------------------------------

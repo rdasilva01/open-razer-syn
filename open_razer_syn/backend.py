@@ -3,13 +3,14 @@
 All D-Bus calls run on one worker thread, so a slow or sleeping device never freezes the window.
 Results come back to the GTK thread through GLib.idle_add.
 """
+import re
 import threading
 import traceback
 from collections import OrderedDict
 
 from gi.repository import Gio, GLib
 
-from . import startup
+from . import buttons, service, startup
 
 # (method on the OpenRazer client, label, number of colours, extra setting)
 EFFECTS = [
@@ -207,6 +208,18 @@ def set_effect(device, zone, effect, colours, extra):
     startup.save("restore_persistence", True)  # OpenRazer remembers effects, but by default doesn't apply them again
 
 
+def same_mouse(usb):
+    """All USB ids of a mouse. By cable it often has another one than without."""
+    try:
+        from openrazer_daemon.hardware import mouse
+        ids = {name: f"{kind.USB_VID:04X}:{kind.USB_PID:04X}" for name, kind in vars(mouse).items()
+               if isinstance(kind, type) and getattr(kind, "USB_PID", None)}
+    except Exception:
+        return [usb]
+    model = {re.sub(r"(Wired|Wireless|Receiver)(_Alternate)?$", "", name) for name, own in ids.items() if own == usb}
+    return sorted({usb} | {own for name, own in ids.items() if re.sub(r"(Wired|Wireless|Receiver)(_Alternate)?$", "", name) in model})
+
+
 class Backend:
     """Runs jobs one at a time; a newer job with the same key replaces one still waiting."""
 
@@ -217,6 +230,7 @@ class Backend:
         self._wake = threading.Condition()
         self._manager = None
         self._devices = {}
+        self._submit("buttons", service.sync)  # e.g. after the folder was moved
         threading.Thread(target=self._run, daemon=True).start()
         bus = Gio.bus_get_sync(Gio.BusType.SESSION)
         for signal in ("device_added", "device_removed"):
@@ -311,6 +325,12 @@ class Backend:
             setattr(self._manager, name, value)
             startup.save(SWITCHES[name], value)
         self._submit(("manager", name), job)
+
+    def save_buttons(self, name, usb, actions):
+        def job():
+            buttons.save(name, same_mouse(usb), actions)
+            service.sync()
+        self._submit(("buttons", usb), job)
 
     def read(self, serial, names, callback):
         """Re-read a few values: 'dpi', 'stages' or 'battery'."""

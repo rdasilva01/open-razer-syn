@@ -78,7 +78,7 @@ while not window.views and time.monotonic() < deadline:
     run_for(.05)
 views = {v.state["name"]: v for v in window.views.values()}
 check("all simulated devices are shown", sorted(views), sorted(before))
-check("no Lighting tab for a mouse without lights", list(views[VIPER].pages), ["Performance", "Power", "Device"])
+check("no Lighting tab for a mouse without lights", list(views[VIPER].pages), ["Performance", "Buttons", "Power", "Device"])
 check("opening the app changed nothing", probe(), before)
 check("every kind of device has a picture", {k: Picture.of(k).width > 200 for k in ("mouse", "keyboard", "keypad", "headset", "mousemat")},
       dict.fromkeys(("mouse", "keyboard", "keypad", "headset", "mousemat"), True))
@@ -230,8 +230,8 @@ del kind.battery_level
 window._last_try = 0
 window._moved()
 settle(window)
-check("moving it brings everything back", list(window.views[viper.state["serial"]].pages), ["Performance", "Power", "Device"])
-check("the other devices kept working", list(window.views[views[BASILISK].state["serial"]].pages), ["Performance", "Lighting", "Device"])
+check("moving it brings everything back", list(window.views[viper.state["serial"]].pages), ["Performance", "Buttons", "Power", "Device"])
+check("the other devices kept working", list(window.views[views[BASILISK].state["serial"]].pages), ["Performance", "Buttons", "Lighting", "Device"])
 os.kill(int(os.environ["SYN_DAEMON"]), 15)
 run_for(2)
 check("OpenRazer stopping is explained", window.stack.get_visible_child_name(), "message")

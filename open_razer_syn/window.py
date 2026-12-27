@@ -5,7 +5,7 @@ import time
 from gi.repository import GLib, Gtk
 
 from . import __version__
-from .pages import DevicePage, LightingPage, PerformancePage, PowerPage
+from .pages import ButtonsPage, DevicePage, LightingPage, PerformancePage, PowerPage
 from .widgets import Card, DeviceArt, SwitchRow, box, clear, label
 
 LIVE_SECONDS = 3        # how often the DPI is re-read while the Performance page is in front
@@ -45,7 +45,7 @@ class DeviceView(Gtk.Box):
             self.append(self._sleep_page())
             return
         nav = box(classes=("subnav",))
-        for kind in (PerformancePage, LightingPage, PowerPage, DevicePage):
+        for kind in (PerformancePage, ButtonsPage, LightingPage, PowerPage, DevicePage):
             if kind.wanted(state):
                 self.pages[kind.title] = page = kind(backend, state)
                 self.stack.add_named(page, kind.title)

@@ -161,7 +161,24 @@ class DeviceArt(Gtk.DrawingArea):
         self.picture, self.lit = Picture.of(kind), lit
         self.colours = [GREEN]
         self._shrunk, self._shrunk_for = {}, None
+        self.markers, self.marked, self._placed = {}, None, []
         self.set_draw_func(self._paint)
+
+    def set_markers(self, markers, on_pick):
+        """Numbered dots on the picture: {name: (x, y)} as part of the picture. They can be clicked."""
+        self.markers = markers
+
+        def clicked(_gesture, _count, x, y):
+            near = min(self._placed, key=lambda m: math.hypot(m[1] - x, m[2] - y), default=None)
+            if near and math.hypot(near[1] - x, near[2] - y) < 18:
+                on_pick(near[0])
+        click = Gtk.GestureClick()
+        click.connect("pressed", clicked)
+        self.add_controller(click)
+
+    def mark(self, name):
+        self.marked = name
+        self.queue_draw()
 
     def set_colours(self, colours):
         """Colours of the light, from left to right; an empty list turns it off."""
@@ -180,6 +197,7 @@ class DeviceArt(Gtk.DrawingArea):
         art = self.picture
         w, h = art.width, art.height
         scale = min(width * (.97 if w > h * 1.3 else .84) / w, height * .88 / h)
+        c.save()
         c.translate((width - w * scale) / 2, (height - h * scale) / 2)
         c.scale(scale, scale)
         if self._shrunk_for != (scale, self.get_scale_factor()):
@@ -195,6 +213,33 @@ class DeviceArt(Gtk.DrawingArea):
                 c.set_operator(cairo.OPERATOR_OVER)
                 self._put(c, art.light, cairo.SolidPattern(1, 1, 1, .16))    # bright lights look almost white
             c.set_operator(cairo.OPERATOR_OVER)
+        c.restore()
+        self._placed = [(name, (width - w * scale) / 2 + x * w * scale, (height - h * scale) / 2 + y * h * scale)
+                        for name, (x, y) in self.markers.items()]
+        for number, (name, x, y) in enumerate(self._placed, 1):
+            self._paint_marker(c, x, y, str(number), name == self.marked)
+
+    def _paint_marker(self, c, x, y, text, active):
+        c.new_path()
+        if active:
+            halo = cairo.RadialGradient(x, y, 8, x, y, 26)
+            halo.add_color_stop_rgba(0, *GREEN, .7)
+            halo.add_color_stop_rgba(1, *GREEN, 0)
+            c.set_source(halo)
+            c.arc(x, y, 26, 0, 2 * math.pi)
+            c.fill()
+        c.arc(x, y, 12, 0, 2 * math.pi)
+        c.set_source_rgba(*(GREEN if active else (.05, .05, .05)), .95)
+        c.fill_preserve()
+        c.set_source_rgba(*GREEN, 1)
+        c.set_line_width(1.6)
+        c.stroke()
+        c.select_font_face("sans-serif", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        c.set_font_size(13)
+        size = c.text_extents(text)
+        c.move_to(x - size.width / 2 - size.x_bearing, y - size.height / 2 - size.y_bearing)
+        c.set_source_rgb(*((0, 0, 0) if active else (1, 1, 1)))
+        c.show_text(text)
 
     def _shrink(self, surface):
         """The surface at the size it has on screen. Doing this well is slow, so it is done once per size."""

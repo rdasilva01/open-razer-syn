@@ -14,11 +14,14 @@ A settings app for Razer devices on Linux, in the black-and-green style of Razer
 ## What it can do
 
 - **Performance**: up to 5 DPI stages, separate X/Y sensitivity, polling rate, scroll wheel options
+- **Buttons**: give a mouse button another click, a key or shortcut, a media key or a DPI stage, or turn it off
 - **Lighting**: effects, colours, brightness and light zones
 - **Power**: battery level, sleep timer, low power mode
 - **Device**: firmware, driver and USB details
 
 Each device only shows what it supports. For example, the Viper V3 Pro SE has no lights, so it has no Lighting tab.
+
+![The Buttons page with three changed buttons](docs/buttons.png)
 
 ![The Lighting page with a keyboard and the wave effect](docs/lighting.png)
 
@@ -56,7 +59,25 @@ OpenRazer, GTK 4.10 or newer and Python 3. On Ubuntu 24.04:
 - By default OpenRazer doesn't bring lighting effects back. The app turns that on (`restore_persistence` in
   `~/.config/openrazer/razer.conf`) when you choose an effect. It then applies to all your Razer devices.
 - A wireless mouse doesn't answer while it sleeps. The app says so and continues when you move it.
-- Button remapping, macros, per-key lighting and on-board profiles are not included.
+- Macros, per-key lighting and on-board profiles are not included.
+
+## Mouse buttons
+
+You can change the left, right and side buttons and the wheel click. Scrolling, the DPI button and extra buttons
+that some mice have can't be changed. One button always has to stay a left click.
+
+The changes are made on this computer, not in the mouse, so they don't come along to another computer. The app starts
+a small helper with your session, but only while a button is changed. Moving, scrolling and unchanged buttons never
+pass through it: Linux only wakes it up for the buttons you gave a new job. When it stops, all buttons work as usual.
+
+    systemctl --user status open-razer-syn-buttons    # is it running?
+
+Keys and media keys need access to `/dev/uinput`. Many systems already allow it, for example when Steam is installed.
+If the app says that Linux doesn't let it press keys, run this and restart your computer:
+
+    echo 'KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"' | sudo tee /etc/udev/rules.d/70-open-razer-syn.rules
+
+This lets programs you start press keys for you.
 
 ## Files
 
@@ -64,6 +85,9 @@ OpenRazer, GTK 4.10 or newer and Python 3. On Ubuntu 24.04:
 | --- | --- |
 | `open_razer_syn/backend.py` | Talks to OpenRazer in the background |
 | `open_razer_syn/startup.py` | Saves what OpenRazer should do when it starts |
+| `open_razer_syn/buttons.py` | What each mouse button does, and the file that keeps it |
+| `open_razer_syn/helper.py` | Runs in the background while a mouse button is changed |
+| `open_razer_syn/service.py` | Starts and removes that helper |
 | `open_razer_syn/window.py` | Window, dashboard, settings and messages |
 | `open_razer_syn/pages.py` | The pages for one device |
 | `open_razer_syn/widgets.py` | Sliders, cards, buttons, battery ring and device pictures |
@@ -89,6 +113,7 @@ The tests click through the app with simulated devices. They need the OpenRazer 
 
     export OPENRAZER_SOURCE=~/openrazer
     tests/simulate.sh "razerviperv3prosewireless razerbasiliskv3" python3 tests/test_app.py
+    tests/simulate.sh razerviperv3prosewireless python3 tests/test_buttons.py
     tests/simulate.sh razerviperv3prosewireless python3 tests/test_timing.py
     tests/simulate.sh "razerviperv3prosewireless razerbasiliskv3 razerblackwidowv4" python3 tests/test_restart.py
     tests/simulate.sh "razerviperv3prosewireless razerblackwidowv4" python3 tests/screenshot.py /tmp/pictures
