@@ -10,6 +10,7 @@ int main(int argc, char **argv) {
         t.s = keyboard::scene();
     } else if (name == "mouse") t.s = mouse::scene();
     else if (name == "headset") t.s = headset::scene();
+    else if (name == "microphone") t.s = microphone::scene();
     else if (name == "mousemat") t.s = mat::scene();
     else t.s = generic::scene();
     t.s.width *= scale; t.s.height *= scale;

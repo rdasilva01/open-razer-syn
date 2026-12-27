@@ -18,6 +18,7 @@ A settings app for Razer devices on Linux, in the black-and-green style of Razer
 - **Lighting**: effects, colours, brightness and light zones
 - **Power**: battery level, sleep timer, low power mode
 - **Device**: firmware, driver and USB details
+- **Headsets and microphones that OpenRazer doesn't support**: volume, mute and a test, on simple purple pages
 
 Each device only shows what it supports. For example, the Viper V3 Pro SE has no lights, so it has no Lighting tab.
 
@@ -28,6 +29,8 @@ Each device only shows what it supports. For example, the Viper V3 Pro SE has no
 | Your devices | Battery and power |
 | --- | --- |
 | ![The dashboard with three devices](docs/dashboard.png) | ![The Power page with the battery level](docs/power.png) |
+
+![The purple page of a headset with volume, tests and battery](docs/headset.png)
 
 The pictures were taken with simulated devices.
 
@@ -79,12 +82,30 @@ If the app says that Linux doesn't let it press keys, run this and restart your 
 
 This lets programs you start press keys for you.
 
+## Headsets and microphones
+
+Razer headsets, microphones and speakers that OpenRazer doesn't support are shown in purple. The app can't change
+their Razer settings, only what Linux can do with every sound device: volume, mute, a test sound and a test recording.
+A recording stays in memory and is gone when you close the app. This needs PipeWire with WirePlumber, which most
+Linux desktops use today (`pw-dump`, `pw-cat` and `wpctl`).
+
+The battery only works for the Barracuda X (2022) with its wireless receiver (`1532:0550`). Asking this headset too often
+has been reported to mute it, so the app asks about every 10 minutes and only while its window is in front. It keeps
+the answer in `$XDG_RUNTIME_DIR/razer-headset-battery.json`, so other battery programs can use it instead of asking
+again. Linux has to allow it once. Run this, then plug the receiver out and in again:
+
+    echo 'SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="0550", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/70-barracuda-battery.rules
+    sudo udevadm control --reload
+
 ## Files
 
 | File | What it does |
 | --- | --- |
 | `open_razer_syn/backend.py` | Talks to OpenRazer in the background |
 | `open_razer_syn/startup.py` | Saves what OpenRazer should do when it starts |
+| `open_razer_syn/sound.py` | Finds headsets and microphones, sets their volume and tests them |
+| `open_razer_syn/sound_page.py` | Their purple page |
+| `open_razer_syn/barracuda.py` | Battery of the Barracuda X |
 | `open_razer_syn/buttons.py` | What each mouse button does, and the file that keeps it |
 | `open_razer_syn/helper.py` | Runs in the background while a mouse button is changed |
 | `open_razer_syn/service.py` | Starts and removes that helper |
@@ -114,6 +135,7 @@ The tests click through the app with simulated devices. They need the OpenRazer 
     export OPENRAZER_SOURCE=~/openrazer
     tests/simulate.sh "razerviperv3prosewireless razerbasiliskv3" python3 tests/test_app.py
     tests/simulate.sh razerviperv3prosewireless python3 tests/test_buttons.py
+    tests/simulate.sh razerviperv3prosewireless python3 tests/test_sound.py
     tests/simulate.sh razerviperv3prosewireless python3 tests/test_timing.py
     tests/simulate.sh "razerviperv3prosewireless razerbasiliskv3 razerblackwidowv4" python3 tests/test_restart.py
     tests/simulate.sh "razerviperv3prosewireless razerblackwidowv4" python3 tests/screenshot.py /tmp/pictures
@@ -125,6 +147,10 @@ Copyright (C) 2026 rdasilva01
 Open Razer Syn is free software: you can use, share and change it under the terms of the GNU General Public License,
 version 2 or (at your option) any later version, the same license as OpenRazer. It comes without any warranty.
 See [LICENSE](LICENSE) for the full text.
+
+One file, `open_razer_syn/barracuda.py`, is based on
+[razer-barracuda-x-linux](https://github.com/AEmirhannn/razer-barracuda-x-linux) and is under version 3 of the license,
+see [LICENSE-GPL-3](LICENSE-GPL-3). So the app as a whole can only be shared under version 3.
 
 Razer and the names of its products are trademarks of Razer Inc. and are only used here to say which devices the app
 works with. The pictures and the logo are original work, no pictures or logos of Razer are used.

@@ -149,6 +149,46 @@ static Material material(V p, V n, int id) {
 static Scene scene() { return {sdf, material, {-104, -46, 0}, {112, 122, 190}, {2, 22, 92}, 1300, 38, 13, 10.6f, 1000, 1000, {0, 20, 0}, 115, 80}; }
 }
 
+namespace microphone {
+enum { SHELL, GRILLE, STAND };
+static const float R = 28, HALF = 27, MIDDLE = 107, LOW = -11;      // the body is a pill of 56 x 110 mm on a round stand
+static V body(V p) {                                                // into the space of the body, tilted back a little
+    p.z -= MIDDLE; float a = .10f, c = std::cos(a), s = std::sin(a);
+    return {p.x, c * p.y - s * p.z, s * p.y + c * p.z};
+}
+static float sdf(V p, int *id) {
+    V q = body(p); int part = SHELL;
+    float r = len({q.x, q.y, q.z - clampf(q.z, -HALF, HALF)}) - R;
+    if (q.z > LOW) {
+        part = GRILLE; r += .5f;
+        if (r < 2) {                                                // rows of small holes, fewer towards the top
+            float v = q.z < HALF ? q.z : HALF + R * std::asin(std::min((q.z - HALF) / R, 1.f)), step = 2.35f;
+            int line = std::floor(v / step); float mid = (line + .5f) * step;
+            float ring = mid < HALF ? R : R * std::cos(std::min((mid - HALF) / R, 1.55f)), count = std::max(std::floor(6.2832f * ring / 2.7f), 1.f);
+            float at = std::atan2(q.y, q.x) / 6.2832f * count + (line & 1) * .5f, du = (at - std::floor(at) - .5f) * 6.2832f * ring / count;
+            r += .8f * step3(1.0f, .72f, len2(du, v - mid));
+        }
+        r *= .8f;
+    }
+    r += .7f * bump(q.z - LOW, .5f);                                // the line between both halves
+    float d = smax(len2(p.x, p.y) - 45.5f, std::fabs(p.z - 4.2f) - 4.f, 2.6f) + .4f * bump(len2(p.x, p.y) - 38, .35f) * (p.z > 6);
+    d = smin(d, smax(len2(p.x, p.y) - 6.5f, std::fabs(p.z - 28) - 27, 1.f), 5.f);
+    d = std::min(d, len({p.x, p.y, p.z - 50}) - 10.5f);             // the joint
+    if (d < r) { r = d; part = STAND; }
+    if (id) *id = part;
+    return r;
+}
+static Material material(V p, V n, int id) {
+    float grain = noise(p * 7.f) - .5f; V q = body(p);
+    if (id == GRILLE) return {{.020f, .0205f, .022f}, .34f, .25f};
+    Material m = {{.011f, .0115f, .0125f}, .38f + grain * .05f};
+    if (id == SHELL && q.y < 0 && logo(q.x, q.z + 25, 20)) { m = {{.16f, .165f, .17f}, .42f, .08f}; m.light = 1.2f; }
+    if (id == SHELL && q.y < 0 && len2(q.x, q.z + 42) < .9f) m.lamp = {.9f, .9f, .9f};
+    return m;
+}
+static Scene scene() { return {sdf, material, {-47, -47, 0}, {47, 47, 165}, {0, 0, 80}, 1300, 203, 15, 8.4f, 700, 1000, {0, 0, 0}, 78, 78}; }
+}
+
 namespace mat {
 enum { CLOTH, EDGE, BOX };
 static float sdf(V p, int *id) {

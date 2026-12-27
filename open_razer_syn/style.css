@@ -1,4 +1,5 @@
 @define-color green #44d62c;
+@define-color purple #b066ff;
 @define-color bg #0b0b0b;
 @define-color panel #161616;
 @define-color line #2a2a2a;
@@ -81,6 +82,11 @@ colorbutton > button:hover { border-color: @green; }
 .tile { background: alpha(@panel, .94); border: 1px solid @line; border-radius: 4px; box-shadow: none; padding: 20px; min-width: 230px; color: @text; transition: all 140ms; }
 .tile:hover { border-color: @green; box-shadow: 0 0 22px alpha(@green, .22); }
 .tile-name { font-size: 17px; font-weight: 700; }
+
+.limited { color: @green; font-size: 11px; font-weight: 700; letter-spacing: 1.4px; }
+.banner { background: alpha(@green, .08); border-bottom: 1px solid alpha(@green, .35); padding: 0 24px; min-height: 44px; }
+.banner-title { color: @green; font-weight: 700; }
+.warning-sign { color: #000; background: @green; border-radius: 50%; min-width: 20px; min-height: 20px; font-weight: 700; font-size: 13px; }
 
 .statusbar { background: #000; border-top: 1px solid #1f1f1f; min-height: 44px; padding: 0 24px; }
 .status-name { font-weight: 700; }

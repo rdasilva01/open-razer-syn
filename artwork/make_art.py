@@ -22,7 +22,7 @@ import logo
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 OUT = os.path.join(os.path.dirname(HERE), "open_razer_syn", "art")
-KINDS = ["mouse", "keyboard", "keypad", "headset", "mousemat", "generic"]
+KINDS = ["mouse", "keyboard", "keypad", "headset", "microphone", "mousemat", "generic"]
 UNIT = 19.05  # millimetres from key to key
 FONT = "/usr/share/fonts/truetype/ubuntu/Ubuntu-M.ttf"
 

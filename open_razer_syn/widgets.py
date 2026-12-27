@@ -6,6 +6,7 @@ import cairo
 from gi.repository import Gdk, Gtk, Pango
 
 GREEN = (68 / 255, 214 / 255, 44 / 255)
+PURPLE = (176 / 255, 102 / 255, 1)     # for devices that OpenRazer doesn't support
 DPI_MIN = 100
 DPI_STEP = 50
 
@@ -135,7 +136,7 @@ class Picture:
     FOLDER = os.path.join(os.path.dirname(os.path.realpath(__file__)), "art")
     # where the light on the floor is, as part of the picture: centre x, centre y, radius x, radius y
     POOLS = {"mouse": (.5, .56, .92, .60), "keyboard": (.5, .56, .60, .95), "keypad": (.5, .5, .85, .68),
-             "headset": (.5, .92, .66, .16), "mousemat": (.5, .52, .64, .68), "generic": (.5, .66, .78, .58)}
+             "headset": (.5, .92, .66, .16), "microphone": (.5, .90, .95, .22), "mousemat": (.5, .52, .64, .68), "generic": (.5, .66, .78, .58)}
     _loaded = {}
 
     def __init__(self, kind):
@@ -281,9 +282,9 @@ class DeviceArt(Gtk.DrawingArea):
 class BatteryDial(Gtk.DrawingArea):
     """The battery level as a glowing ring with a scale around it."""
 
-    def __init__(self, size=200):
+    def __init__(self, size=200, accent=GREEN):
         super().__init__(content_width=size, content_height=size, halign=Gtk.Align.CENTER)
-        self.level, self.charging = None, False
+        self.level, self.charging, self.accent = None, False, accent
         self.set_draw_func(self._paint)
 
     def show_level(self, level, charging):
@@ -293,7 +294,7 @@ class BatteryDial(Gtk.DrawingArea):
     def _paint(self, _area, c, width, height):
         outer, start, sweep = min(width, height) / 2 - 2, math.pi * .75, math.pi * 1.5
         radius, level = outer - 17, self.level or 0
-        colour = battery_colour(level, self.charging)
+        colour = battery_colour(level, self.charging, self.accent)
         c.translate(width / 2, height / 2)
         for i in range(51):                                         # scale: one line per 2 %, longer every 10 %
             angle, inner = start + sweep * i / 50, outer - (7 if i % 5 == 0 else 4)
@@ -332,10 +333,10 @@ class BatteryDial(Gtk.DrawingArea):
         c.fill()
 
 
-def battery_colour(level, charging):
+def battery_colour(level, charging, accent=GREEN):
     if charging:
         return (0, .82, 1)
-    return (1, .25, .25) if level < 20 else (1, .80, 0) if level < 50 else GREEN
+    return (1, .25, .25) if level < 20 else (1, .80, 0) if level < 50 else accent
 
 
 def rgb_to_rgba(rgb):

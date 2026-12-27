@@ -6,10 +6,12 @@ from gi.repository import GLib, Gtk
 
 from . import __version__
 from .pages import ButtonsPage, DevicePage, LightingPage, PerformancePage, PowerPage
-from .widgets import Card, DeviceArt, SwitchRow, box, clear, label
+from .sound_page import KINDS, SoundView, sound_name
+from .widgets import PURPLE, Card, DeviceArt, SwitchRow, box, clear, label
 
 LIVE_SECONDS = 3        # how often the DPI is re-read while the Performance page is in front
 BATTERY_SECONDS = 300   # how often the battery is re-read while the window is open
+SOUND_SECONDS = 2       # how often volumes and new headsets or microphones are looked up while the window is in front
 ASLEEP_SECONDS = 10     # how often a sleeping device is tried again; moving the mouse tries at once
 
 
@@ -104,11 +106,12 @@ class DeviceView(Gtk.Box):
 
 
 class Window(Gtk.ApplicationWindow):
-    def __init__(self, application, make_backend):
+    def __init__(self, application, make_backend, make_sound_backend):
         super().__init__(application=application, title="Open Razer Syn", default_width=1160, default_height=720)
         self.set_size_request(1020, 600)
         self.add_css_class("syn")
         self.views, self.manager, self.current = {}, None, "home"
+        self.states, self.sounds, self.sound_views = [], [], {}
         self.nav = box(classes=("nav",))
         self.set_titlebar(self._top_bar())
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=140)
@@ -119,7 +122,10 @@ class Window(Gtk.ApplicationWindow):
         overlay.add_overlay(self.revealer)
         self.set_child(overlay)
         self._message("Looking for your devices…", "")
+        self.sound_backend = make_sound_backend(self.show_sounds, self.show_error)
+        self.sound_backend.reload()
         self.backend = make_backend(self.show_devices, self.show_problem, self.show_error)
+        GLib.timeout_add_seconds(SOUND_SECONDS, self._look_for_sounds)
         GLib.timeout_add_seconds(LIVE_SECONDS, self._live)
         GLib.timeout_add_seconds(BATTERY_SECONDS, self._battery)
         GLib.timeout_add_seconds(ASLEEP_SECONDS, self._wake_up)
@@ -151,9 +157,12 @@ class Window(Gtk.ApplicationWindow):
     def show_devices(self, states, manager):
         previous = self.current
         tabs = {s: v.stack.get_visible_child_name() for s, v in self.views.items() if v.pages}
-        self.manager, self.views, self.buttons = manager, {}, {}
+        self.manager, self.states, self.views, self.buttons = manager, states, {}, {}
+        focus = self.get_focus()
+        if focus and (focus is self.settings or focus.is_ancestor(self.nav)):
+            self.set_focus(None)  # otherwise the settings button gets an outline although nobody chose it
         clear(self.nav)
-        if not states:
+        if not states and not self.sounds:
             self._message("No Razer device found",
                           "Plug in your device or its wireless receiver. It appears here as soon as OpenRazer detects it. "
                           "If it stays empty, OpenRazer may not support your device yet.")
@@ -169,12 +178,51 @@ class Window(Gtk.ApplicationWindow):
             self._put(state["serial"], view)
             self.buttons[state["serial"]] = button = tab(view.name, lambda s=state["serial"]: self.open(s))
             self.nav.append(button)
+        self._sound_pages()
         self._put("home", self._dashboard())
         self._settings_page()
-        if previous not in self.buttons and previous != "settings" or previous == "home" and len(states) == 1:
-            previous = states[0]["serial"] if len(states) == 1 else "home"
+        devices = [name for name in self.buttons if name != "home"]
+        if previous not in self.buttons and previous != "settings" or previous == "home" and len(devices) == 1:
+            previous = devices[0] if len(devices) == 1 else "home"
         self.open(previous)
         return False
+
+    def _sound_pages(self):
+        """The purple pages. They stay the same while a device stays connected, so a test isn't interrupted."""
+        for key in set(self.sound_views) - {s["key"] for s in self.sounds}:
+            self.stack.remove(self.sound_views.pop(key))
+        for state in self.sounds:
+            key = state["key"]
+            if key not in self.sound_views:
+                self.sound_views[key] = SoundView(self.sound_backend, state)
+                self.stack.add_named(self.sound_views[key], key)
+            self.buttons[key] = button = tab(sound_name(state["name"]), lambda k=key: self.open(k))
+            self.nav.append(button)
+
+    def show_sounds(self, sounds):
+        new = [(s["key"], s["type"]) for s in sounds] != [(s["key"], s["type"]) for s in self.sounds]
+        before, self.sounds = [self._sound_details(s) for s in self.sounds], sounds
+        if self.manager is None:
+            return False  # OpenRazer comes first
+        for state in sounds:
+            if state["key"] in self.sound_views and not new:
+                self.sound_views[state["key"]].show(state)
+        if new:
+            self.show_devices(self.states, self.manager)
+        elif before != [self._sound_details(s) for s in sounds] and "home" in self.buttons:
+            self._put("home", self._dashboard())
+            self.open(self.current)
+        return False
+
+    @staticmethod
+    def _sound_details(state):
+        percent = (state.get("battery") or {}).get("percent")
+        return KINDS[state["type"]] + (f" · {percent}% battery" if percent is not None else "")
+
+    def _look_for_sounds(self):
+        if self.is_active() and not self.sound_backend.busy:
+            self.sound_backend.reload()
+        return True
 
     def open(self, name):
         self.current = name
@@ -182,11 +230,12 @@ class Window(Gtk.ApplicationWindow):
         for key, button in getattr(self, "buttons", {}).items():
             button.set_active(key == name)
         self.settings.set_active(name == "settings")
+        (self.add_css_class if name in self.sound_views else self.remove_css_class)("purple")
 
     def _dashboard(self):
         tiles = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER,
                             column_spacing=20, row_spacing=20, homogeneous=True,
-                            max_children_per_line=min(len(self.views), 4))
+                            max_children_per_line=min(len(self.views) + len(self.sounds), 4))
         for serial, view in self.views.items():
             state = view.state
             details = [view.connection or state["type"].capitalize()]
@@ -197,10 +246,24 @@ class Window(Gtk.ApplicationWindow):
             art = DeviceArt(state["type"], width=230, height=210, lit=bool(state["zones"]))
             tile = Gtk.Button(child=box(art, label(view.name, "tile-name", xalign=.5, wrap=True),
                                         label(" · ".join(details), "hint", xalign=.5), vertical=True, spacing=4))
+            if self.sounds:
+                tile.get_child().append(label("", "limited"))  # keeps the names in one line
             tile.add_css_class("tile")
             tile.connect("clicked", lambda _b, s=serial: self.open(s))
             tiles.append(tile)
             tile.get_parent().set_focusable(False)
+        for state in self.sounds:
+            art = DeviceArt(state["type"], width=230, height=210)
+            art.set_colours([PURPLE])
+            tile = Gtk.Button(child=box(art, label(sound_name(state["name"]), "tile-name", xalign=.5, wrap=True),
+                                        label(self._sound_details(state), "hint", xalign=.5),
+                                        label("SIMPLE CONTROLS", "limited", xalign=.5), vertical=True, spacing=4))
+            tile.add_css_class("tile")
+            tile.set_tooltip_text("Not supported by OpenRazer")
+            tile.connect("clicked", lambda _b, k=state["key"]: self.open(k))
+            tiles.append(tile)
+            tile.get_parent().set_focusable(False)
+            tile.get_parent().add_css_class("purple")
         page = box(label("YOUR DEVICES", "heading", xalign=.5), tiles, vertical=True, spacing=24)
         page.set_valign(Gtk.Align.CENTER)
         return Gtk.ScrolledWindow(child=page)
@@ -238,7 +301,8 @@ class Window(Gtk.ApplicationWindow):
 
     def show_problem(self, problem, _detail):
         clear(self.nav)
-        self.views, self.buttons = {}, {}
+        self.views, self.buttons, self.manager = {}, {}, None
+        self.remove_css_class("purple")
         if problem == "missing":
             self._message("OpenRazer isn't installed", "Install OpenRazer first (the openrazer-meta package), then start this app again.")
             return False

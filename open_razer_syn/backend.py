@@ -10,7 +10,7 @@ from collections import OrderedDict
 
 from gi.repository import Gio, GLib
 
-from . import buttons, service, startup
+from . import barracuda, buttons, service, sound, startup
 
 # (method on the OpenRazer client, label, number of colours, extra setting)
 EFFECTS = [
@@ -220,26 +220,16 @@ def same_mouse(usb):
     return sorted({usb} | {own for name, own in ids.items() if re.sub(r"(Wired|Wireless|Receiver)(_Alternate)?$", "", name) in model})
 
 
-class Backend:
-    """Runs jobs one at a time; a newer job with the same key replaces one still waiting."""
+class Jobs:
+    """Runs jobs one at a time in the background; a newer job with the same key replaces one still waiting."""
 
-    def __init__(self, on_devices, on_problem, on_error):
-        self._on_devices, self._on_problem, self._on_error = on_devices, on_problem, on_error
+    def __init__(self, on_error):
+        self.on_error = on_error
         self._jobs = OrderedDict()
         self._running = False
         self._wake = threading.Condition()
-        self._manager = None
-        self._devices = {}
-        self._submit("buttons", service.sync)  # e.g. after the folder was moved
         threading.Thread(target=self._run, daemon=True).start()
-        bus = Gio.bus_get_sync(Gio.BusType.SESSION)
-        for signal in ("device_added", "device_removed"):
-            bus.signal_subscribe("org.razer", "razer.devices", signal, "/org/razer", None,
-                                 Gio.DBusSignalFlags.NONE, lambda *_: self.reload())
-        Gio.bus_watch_name_on_connection(bus, "org.razer", Gio.BusNameWatcherFlags.NONE,
-                                         lambda *_: self.reload(), lambda *_: self._on_problem("daemon", ""))
 
-    # -- worker ---------------------------------------------------------------
     def _submit(self, key, job):
         with self._wake:
             self._jobs.pop(key, None)
@@ -256,20 +246,63 @@ class Backend:
             try:
                 job()
             except startup.NotSaved as error:
-                GLib.idle_add(self._on_error, f"This works now, but won't be kept after a restart: {error}")
+                GLib.idle_add(self.on_error, f"This works now, but won't be kept after a restart: {error}")
             except Exception as error:
                 if not_answering(error):
                     text = "the device isn't answering. Move it to wake it up, then try again."
                 else:
                     traceback.print_exc()
                     text = str(error).strip().splitlines()[-1] if str(error).strip() else repr(error)
-                GLib.idle_add(self._on_error, f"That change didn't go through: {text}")
+                GLib.idle_add(self.on_error, f"That change didn't go through: {text}")
                 self.reload()  # show what the device really uses
             self._running = False
 
     @property
     def busy(self):
         return self._running or bool(self._jobs)
+
+
+class SoundBackend(Jobs):
+    """Headsets and microphones that OpenRazer doesn't support. A mouse that sleeps doesn't hold these up."""
+
+    def __init__(self, on_sounds, on_error):
+        super().__init__(on_error)
+        self._on_sounds, self._known, self._asking = on_sounds, None, None
+
+    def reload(self):
+        self._submit("look", self._look)
+
+    def _look(self):
+        if self._known is None:
+            self._known = sound.known_to_openrazer()
+        states = sound.find(self._known)
+        for state in states:
+            if state["usb"] == barracuda.USB:
+                if not (self._asking and self._asking.is_alive()):
+                    self._asking = threading.Thread(target=barracuda.refresh, daemon=True)
+                    self._asking.start()
+                state["battery"], state["battery_allowed"] = barracuda.last(), barracuda.allowed()
+        GLib.idle_add(self._on_sounds, states)
+
+    def change(self, key, function, *arguments):
+        self._submit(key, lambda: function(*arguments))
+
+
+class Backend(Jobs):
+    """Everything that goes through OpenRazer."""
+
+    def __init__(self, on_devices, on_problem, on_error):
+        super().__init__(on_error)
+        self._on_devices, self._on_problem = on_devices, on_problem
+        self._manager = None
+        self._devices = {}
+        self._submit("buttons", service.sync)  # e.g. after the folder was moved
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+        for signal in ("device_added", "device_removed"):
+            bus.signal_subscribe("org.razer", "razer.devices", signal, "/org/razer", None,
+                                 Gio.DBusSignalFlags.NONE, lambda *_: self.reload())
+        Gio.bus_watch_name_on_connection(bus, "org.razer", Gio.BusNameWatcherFlags.NONE,
+                                         lambda *_: self.reload(), lambda *_: self._on_problem("daemon", ""))
 
     # -- jobs -----------------------------------------------------------------
     def reload(self):

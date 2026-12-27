@@ -33,6 +33,8 @@ def tour():
     if not window or not window.views:
         return True
     steps = [("home", lambda: window.open("home")), ("settings", lambda: window.open("settings"))]
+    for key, view in window.sound_views.items():
+        steps.append((view.name.replace(" ", "_"), lambda k=key: window.open(k)))
     for serial, view in window.views.items():
         if not view.pages:
             steps.append((f"{view.name}-asleep".replace(" ", "_"), lambda s=serial: window.open(s)))
