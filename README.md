@@ -1,7 +1,17 @@
 # Open Razer Syn
 
 A settings app for Razer devices on Linux, in the black-and-green style of Razer's own software.
-It works through [OpenRazer](https://openrazer.github.io/), like RazerGenie does.
+
+> **This is not an official Razer app.** It is an independent project, not made, supported or approved by Razer Inc.
+>
+> It works through [OpenRazer](https://openrazer.github.io/), which you need to install first. OpenRazer is a separate
+> project, also not from Razer, and this app is not part of it.
+>
+> **Use it at your own risk.** The app changes settings on your devices and comes without any warranty.
+
+![The Performance page with a Viper V3 Pro SE](docs/performance.png)
+
+## What it can do
 
 - **Performance**: up to 5 DPI stages, separate X/Y sensitivity, polling rate, scroll wheel options
 - **Lighting**: effects, colours, brightness and light zones
@@ -9,6 +19,14 @@ It works through [OpenRazer](https://openrazer.github.io/), like RazerGenie does
 - **Device**: firmware, driver and USB details
 
 Each device only shows what it supports. For example, the Viper V3 Pro SE has no lights, so it has no Lighting tab.
+
+![The Lighting page with a keyboard and the wave effect](docs/lighting.png)
+
+| Your devices | Battery and power |
+| --- | --- |
+| ![The dashboard with three devices](docs/dashboard.png) | ![The Power page with the battery level](docs/power.png) |
+
+The pictures were taken with simulated devices.
 
 ## Start it
 
@@ -47,6 +65,7 @@ OpenRazer, GTK 4.10 or newer and Python 3. On Ubuntu 24.04:
 | `open_razer_syn/style.css` | Colours, fonts and spacing |
 | `open_razer_syn/art/` | The finished device pictures |
 | `open_razer_syn/icons/` | The app icon in all sizes |
+| `docs/` | The pictures on this page |
 | `artwork/` | The 3D models, the snake logo (`logo.py`) and the scripts that make the pictures and the icon |
 
 ## Device pictures
@@ -68,6 +87,13 @@ The tests click through the app with simulated devices. They need the OpenRazer 
     tests/simulate.sh razerviperv3prosewireless python3 tests/test_timing.py
     tests/simulate.sh "razerviperv3prosewireless razerblackwidowv4" python3 tests/screenshot.py /tmp/pictures
 
----
+## License
 
-An independent project. Not made, supported or approved by Razer Inc. The pictures and the logo are original work, no pictures or logos of Razer are used.
+Copyright (C) 2026 rdasilva01
+
+Open Razer Syn is free software: you can use, share and change it under the terms of the GNU General Public License,
+version 2 or (at your option) any later version, the same license as OpenRazer. It comes without any warranty.
+See [LICENSE](LICENSE) for the full text.
+
+Razer and the names of its products are trademarks of Razer Inc. and are only used here to say which devices the app
+works with. The pictures and the logo are original work, no pictures or logos of Razer are used.

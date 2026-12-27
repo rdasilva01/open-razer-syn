@@ -214,7 +214,8 @@ class Window(Gtk.ApplicationWindow):
                                  lambda v: self.backend.manager_option("turn_off_on_screensaver", v)))
         about = Card("About")
         about.append(label(f"Open Razer Syn {__version__} · OpenRazer {self.manager['version']}", "row-title", wrap=True))
-        about.append(label("An independent app for OpenRazer. Not made, supported or approved by Razer Inc.", "hint", wrap=True))
+        about.append(label("This is not an official Razer app. It is an independent project that works through OpenRazer, "
+                           "not made, supported or approved by Razer Inc. Use it at your own risk, it comes without any warranty.", "hint", wrap=True))
         page = box(label("SETTINGS", "heading"), options, about, vertical=True, spacing=16)
         page.set_size_request(560, -1)
         page.set_halign(Gtk.Align.CENTER)
