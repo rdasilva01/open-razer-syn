@@ -9,6 +9,8 @@ from collections import OrderedDict
 
 from gi.repository import Gio, GLib
 
+from . import startup
+
 # (method on the OpenRazer client, label, number of colours, extra setting)
 EFFECTS = [
     ("none", "Off", 0, None),
@@ -32,6 +34,9 @@ EFFECTS = [
     ("pulsate", "Pulsate", 1, None),
 ]
 EFFECT_INFO = {effect[0]: effect for effect in EFFECTS}
+
+# switches of the whole program -> their names in OpenRazer's settings file
+SWITCHES = {"sync_effects": "sync_effects_enabled", "turn_off_on_screensaver": "devices_off_on_screensaver"}
 
 # (id used in capability names, label, attribute on fx.misc)
 ZONES = [
@@ -199,6 +204,7 @@ def set_effect(device, zone, effect, colours, extra):
     if setting:
         arguments.append(extra)
     getattr(_zone_target(device, zone), effect)(*arguments)
+    startup.save("restore_persistence", True)  # OpenRazer remembers effects, but by default doesn't apply them again
 
 
 class Backend:
@@ -235,13 +241,15 @@ class Backend:
                 self._running = True
             try:
                 job()
+            except startup.NotSaved as error:
+                GLib.idle_add(self._on_error, f"This works now, but won't be kept after a restart: {error}")
             except Exception as error:
                 if not_answering(error):
                     text = "the device isn't answering. Move it to wake it up, then try again."
                 else:
                     traceback.print_exc()
                     text = str(error).strip().splitlines()[-1] if str(error).strip() else repr(error)
-                GLib.idle_add(self._on_error, text)
+                GLib.idle_add(self._on_error, f"That change didn't go through: {text}")
                 self.reload()  # show what the device really uses
             self._running = False
 
@@ -298,7 +306,11 @@ class Backend:
         self.change(serial, key, apply)
 
     def manager_option(self, name, value):
-        self._submit(("manager", name), lambda: setattr(self._manager, name, value))
+        """Turn one of the SWITCHES on or off, now and for the next start."""
+        def job():
+            setattr(self._manager, name, value)
+            startup.save(SWITCHES[name], value)
+        self._submit(("manager", name), job)
 
     def read(self, serial, names, callback):
         """Re-read a few values: 'dpi', 'stages' or 'battery'."""

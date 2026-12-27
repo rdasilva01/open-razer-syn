@@ -51,6 +51,10 @@ OpenRazer, GTK 4.10 or newer and Python 3. On Ubuntu 24.04:
 
 - Changes are applied at once, there is no save button.
 - The battery is checked every 5 minutes. The DPI is only followed while the Performance page is in front.
+- Settings are kept after a restart. OpenRazer brings back the DPI, polling rate and lighting. DPI stages, the sleep
+  timer and low power mode are kept by the device itself.
+- By default OpenRazer doesn't bring lighting effects back. The app turns that on (`restore_persistence` in
+  `~/.config/openrazer/razer.conf`) when you choose an effect. It then applies to all your Razer devices.
 - A wireless mouse doesn't answer while it sleeps. The app says so and continues when you move it.
 - Button remapping, macros, per-key lighting and on-board profiles are not included.
 
@@ -59,6 +63,7 @@ OpenRazer, GTK 4.10 or newer and Python 3. On Ubuntu 24.04:
 | File | What it does |
 | --- | --- |
 | `open_razer_syn/backend.py` | Talks to OpenRazer in the background |
+| `open_razer_syn/startup.py` | Saves what OpenRazer should do when it starts |
 | `open_razer_syn/window.py` | Window, dashboard, settings and messages |
 | `open_razer_syn/pages.py` | The pages for one device |
 | `open_razer_syn/widgets.py` | Sliders, cards, buttons, battery ring and device pictures |
@@ -85,6 +90,7 @@ The tests click through the app with simulated devices. They need the OpenRazer 
     export OPENRAZER_SOURCE=~/openrazer
     tests/simulate.sh "razerviperv3prosewireless razerbasiliskv3" python3 tests/test_app.py
     tests/simulate.sh razerviperv3prosewireless python3 tests/test_timing.py
+    tests/simulate.sh "razerviperv3prosewireless razerbasiliskv3 razerblackwidowv4" python3 tests/test_restart.py
     tests/simulate.sh "razerviperv3prosewireless razerblackwidowv4" python3 tests/screenshot.py /tmp/pictures
 
 ## License

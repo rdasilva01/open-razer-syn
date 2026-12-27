@@ -254,7 +254,7 @@ class Window(Gtk.ApplicationWindow):
         return False
 
     def show_error(self, text):
-        self.toast.set_text(f"That change didn't go through: {text}")
+        self.toast.set_text(text)
         self.revealer.set_reveal_child(True)
         GLib.timeout_add_seconds(6, lambda: self.revealer.set_reveal_child(False))
         return False
