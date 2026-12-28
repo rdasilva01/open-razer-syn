@@ -16,6 +16,7 @@ windowcontrols button:hover { color: @text; background: #1e1e1e; }
 
 .tab { font-family: "Nimbus Sans Narrow", "Liberation Sans Narrow", "DejaVu Sans Condensed", sans-serif; font-weight: 700; font-size: 14px; letter-spacing: 1.6px;
   color: @muted; background: none; border: none; border-radius: 0; box-shadow: inset 0 0 0 transparent; outline-offset: -4px; padding: 0 18px; min-height: 52px; transition: color 120ms, box-shadow 120ms; }
+.many .tab { padding-left: 11px; padding-right: 11px; letter-spacing: 1.2px; }
 .tab:hover { color: @text; background: none; }
 .tab:checked { color: @green; background: linear-gradient(to top, alpha(@green, .16), transparent 60%); box-shadow: inset 0 -3px 0 @green; }
 .subnav { background: #121212; border-bottom: 1px solid #1f1f1f; padding: 0 24px; }
@@ -53,6 +54,16 @@ button.stage.active, button.stage.active:hover { background: alpha(@green, .09);
 .now { color: @green; font-size: 11px; font-weight: 700; letter-spacing: 1.4px; }
 .changed { color: @green; font-weight: 700; }
 .listening, .listening:hover { border: 1px solid @green; color: @green; background: alpha(@green, .12); }
+.stop { min-height: 38px; border-radius: 3px; border: none; box-shadow: none; background: #d23c3c; color: #fff; font-weight: 700; }
+.stop:hover { background: #e55050; }
+.pad { min-height: 104px; padding: 12px; border-radius: 3px; }
+.chip { min-height: 24px; padding: 2px 8px; border-radius: 3px; border: 1px solid #333; background: #242424; box-shadow: none; color: @text; font-weight: 600; font-size: 13px; }
+.chip:hover { border-color: @green; }
+.chip.wait { background: none; border-color: transparent; color: #8a8a8a; font-weight: 400; }
+.chip.active { border-color: @green; background: alpha(@green, .16); color: @green; }
+spinbutton { background: #0d0d0d; border: 1px solid #333; border-radius: 3px; box-shadow: none; color: @text; }
+spinbutton button { background: none; border: none; box-shadow: none; color: #b0b0b0; }
+spinbutton button:hover { color: @green; }
 entry.number { background: #0d0d0d; border: 1px solid #333; border-radius: 3px; min-height: 30px; padding: 0 6px; font-weight: 700; color: @text; outline: none; box-shadow: none; }
 entry.number:focus-within { border-color: @green; }
 

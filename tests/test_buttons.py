@@ -15,6 +15,7 @@ from open_razer_syn.__main__ import App  # noqa: E402  (sets the GTK version)
 from gi.repository import Gio, GLib, Gtk  # noqa: E402
 from open_razer_syn import backend, buttons, helper, service  # noqa: E402
 from open_razer_syn.pages import KeyPicker  # noqa: E402
+from pretend_mouse import PretendKeyboard, PretendMouse  # noqa: E402
 
 if "SYN_SYSTEMCTL" not in os.environ:
     sys.exit("Run this test with tests/simulate.sh only.")
@@ -137,42 +138,6 @@ check("another mouse keeps its buttons", [d["name"] for d in buttons.load()], ["
 
 
 # --- the helper --------------------------------------------------------------
-class PretendMouse(helper.Mouse):
-    """Has the kernel's table and only wakes the helper up for the codes it asked for."""
-    plugged_in = {}
-
-    def __init__(self, path, usb):
-        self.path, self.usb, self.actions, self.held = path, usb, {}, {}
-        self.fd, self.wire = os.pipe()
-        os.set_blocking(self.fd, False)
-        self.table = {number: code for _, _, number, code in buttons.BUTTONS}
-        self.plugged_in[path] = self
-
-    def _code(self, number):
-        return self.table[number]
-
-    def _set_code(self, number, code):
-        self.table[number] = code
-
-    def codes(self):
-        return list(self.table.values())
-
-    def push(self, name, *values):
-        code = self.table[dict((b[0], b[2]) for b in buttons.BUTTONS)[name]]
-        for value in values:
-            if code >= helper.UNKNOWN:
-                os.write(self.wire, helper.EVENT.pack(0, 0, helper.EV_KEY, code, value) + helper.EVENT.pack(0, 0, 0, 0, 0))
-
-
-class PretendKeyboard(helper.Keyboard):
-    allowed, sent = True, []
-
-    def ready(self):
-        return self.allowed
-
-    def _send(self, key, value):
-        self.sent.append((key, value))
-
 
 def keys(steps=3):
     """The keys the helper pressed and released since the last time."""

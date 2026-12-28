@@ -10,7 +10,6 @@ set every value that a device came with.
 """
 import json
 import os
-import tempfile
 import threading
 import uuid
 
@@ -34,21 +33,6 @@ def normal_path():
 
 
 # --- files ------------------------------------------------------------------------
-
-def _write(file, content):
-    folder = os.path.dirname(file)
-    os.makedirs(folder, exist_ok=True)
-    handle, new = tempfile.mkstemp(dir=folder, prefix="." + os.path.basename(file) + "-")
-    try:
-        with os.fdopen(handle, "w", encoding="utf-8") as f:
-            json.dump(content, f, indent=2, ensure_ascii=False)
-            f.flush()
-            os.fsync(f.fileno())  # so that it survives a power cut
-        os.replace(new, file)
-    except BaseException:
-        os.unlink(new)
-        raise
-
 
 def _read(file, key, clean):
     try:
@@ -82,7 +66,7 @@ def load_normal():
 
 def save_normal(devices):
     if devices:
-        _write(normal_path(), {"devices": devices})
+        buttons.write(normal_path(), {"devices": devices})
     elif os.path.exists(normal_path()):
         os.unlink(normal_path())
 
@@ -98,20 +82,20 @@ def change(number, function):
         for profile in everything:
             if profile["id"] == number:
                 function(profile)
-                _write(path(), {"profiles": everything})
+                buttons.write(path(), {"profiles": everything})
 
 
 def add(program):
     """A new profile without settings. Returns its id."""
     with _lock:
         number = uuid.uuid4().hex[:8]
-        _write(path(), {"profiles": load() + [{"id": number, "name": program["name"], "programs": [program], "devices": []}]})
+        buttons.write(path(), {"profiles": load() + [{"id": number, "name": program["name"], "programs": [program], "devices": []}]})
     return number
 
 
 def delete(number):
     with _lock:
-        _write(path(), {"profiles": [p for p in load() if p["id"] != number]})
+        buttons.write(path(), {"profiles": [p for p in load() if p["id"] != number]})
 
 
 def entry(devices, usb):

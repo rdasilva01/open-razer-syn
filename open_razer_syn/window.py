@@ -2,9 +2,10 @@
 import subprocess
 import time
 
-from gi.repository import GLib, Gtk
+from gi.repository import Gio, GLib, Gtk
 
 from . import __version__, profiles
+from .macros_page import MacrosPage
 from .pages import ButtonsPage, DevicePage, LightingPage, PerformancePage, PowerPage
 from .profiles_page import ProfilesPage
 from .sound_page import KINDS, SoundView, sound_name
@@ -97,7 +98,7 @@ class Window(Gtk.ApplicationWindow):
         self.add_css_class("syn")
         self.views, self.manager, self.current = {}, None, "home"
         self.states, self.sounds, self.sound_views = [], [], {}
-        self.active, self.editing, self.profiles_page = "", False, None  # active: the profile the devices have now
+        self.active, self.editing, self.profiles_page, self.macros_page = "", False, None, None  # active: the profile the devices have now
         self.nav = box(classes=("nav",))
         self.set_titlebar(self._top_bar())
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=140)
@@ -106,6 +107,9 @@ class Window(Gtk.ApplicationWindow):
                                      transition_type=Gtk.RevealerTransitionType.CROSSFADE, can_target=False)
         overlay = Gtk.Overlay(child=self.stack)
         overlay.add_overlay(self.revealer)
+        action = Gio.SimpleAction.new("macro", GLib.VariantType.new("s"))  # the Buttons page opens a macro with it
+        action.connect("activate", lambda _a, number: self._open_macro(number.unpack()))
+        self.add_action(action)
         self.banner = box(spacing=12, classes=("banner",))
         self.banner.set_visible(False)
         overlay.set_vexpand(True)
@@ -161,6 +165,8 @@ class Window(Gtk.ApplicationWindow):
         self.nav.append(self.buttons["home"])
         if states:
             self._profiles_page()
+        if any(ButtonsPage.wanted(s) for s in states):
+            self._macros_page()
         for state in states:
             view = DeviceView(self.backend, state, in_profile=self.editing)
             view.set_sensitive(self.editing or not self.active)
@@ -171,10 +177,11 @@ class Window(Gtk.ApplicationWindow):
             self.buttons[state["serial"]] = button = tab(view.name, lambda s=state["serial"]: self.open(s))
             self.nav.append(button)
         self._sound_pages()
+        (self.nav.add_css_class if len(self.buttons) > 5 else self.nav.remove_css_class)("many")
         self._put("home", self._dashboard())
         self._settings_page()
         self._show_banner()
-        devices = [name for name in self.buttons if name not in ("home", "profiles")]
+        devices = [name for name in self.buttons if name not in ("home", "profiles", "macros")]
         if previous not in self.buttons and previous != "settings" or previous == "home" and len(devices) == 1:
             previous = devices[0] if len(devices) == 1 else "home"
         self.open(previous)
@@ -188,6 +195,19 @@ class Window(Gtk.ApplicationWindow):
         self.profiles_page.show(self.states, self.active)
         self.buttons["profiles"] = tab("Profiles", lambda: self.open("profiles"))
         self.nav.append(self.buttons["profiles"])
+
+    def _macros_page(self):
+        if self.macros_page is None:
+            self.macros_page = MacrosPage(self.backend)
+            self.stack.add_named(self.macros_page, "macros")
+        self.macros_page.show()
+        self.buttons["macros"] = tab("Macros", lambda: self.open("macros"))
+        self.nav.append(self.buttons["macros"])
+
+    def _open_macro(self, number):
+        self.open("macros")
+        if number in self.macros_page.rows:
+            self.macros_page.choose(number)
 
     def show_profile(self, active, held):
         """The devices have the settings of another profile now, or of none."""
@@ -284,6 +304,10 @@ class Window(Gtk.ApplicationWindow):
         for key, button in getattr(self, "buttons", {}).items():
             button.set_active(key == name)
         self.settings.set_active(name == "settings")
+        if name == "macros":
+            self.macros_page.show()
+        elif name in self.views and "Buttons" in self.views[name].pages:
+            self.views[name].pages["Buttons"].show_macros(self.macros_page.macros)
         (self.add_css_class if name in self.sound_views else self.remove_css_class)("purple")
 
     def _dashboard(self):

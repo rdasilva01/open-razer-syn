@@ -6,6 +6,7 @@ An action is one of
     {"do": "mouse", "value": "middle"}                       click like another mouse button
     {"do": "keys", "value": [29, 46], "label": "Ctrl + C"}   hold these keys (Linux key codes)
     {"do": "dpi", "value": "up"}                             change the DPI stage
+    {"do": "macro", "value": "1a2b3c4d", "play": "once"}     play this macro, see macros.py; "times": 3 if it plays several times
     {"do": "off"}                                            nothing
 """
 import json
@@ -21,6 +22,7 @@ BUTTONS = [
     ("back", "Rear side button", 0x90004, 0x113),
 ]
 NAMES = [button[0] for button in BUTTONS]
+CLICK_CODES = {code: name for name, _, _, code in BUTTONS}
 CLICKS = {"left": "Left click", "right": "Right click", "middle": "Middle click", "forward": "Forward", "back": "Back"}
 STAGES = {"up": "Next stage", "down": "Previous stage", "cycle": "Next, then start over"}
 MEDIA = [("Volume up", [115]), ("Volume down", [114]), ("Mute sound", [113]), ("Mute microphone", [190]),
@@ -39,6 +41,9 @@ def _valid(action):
     kind, value = action.get("do"), action.get("value")
     if kind == "keys":
         return isinstance(value, list) and 0 < len(value) <= 8 and all(type(k) is int and 0 < k <= MAX_KEY for k in value)
+    if kind == "macro":
+        return isinstance(value, str) and action.get("play") in ("once", "times", "hold", "toggle") and \
+            (action["play"] != "times" or type(action.get("times")) is int and 0 < action["times"] < 100)
     return kind == "off" or isinstance(value, str) and value in {"mouse": CLICKS, "dpi": STAGES}.get(kind, ())
 
 
@@ -75,19 +80,25 @@ def of(usb):
     return next((d["buttons"] for d in load() if usb in d["usb"]), {})
 
 
+def write(file, content):
+    """Written next to it and then swapped, so nobody ever sees half a file."""
+    folder = os.path.dirname(file)
+    os.makedirs(folder, exist_ok=True)
+    handle, new = tempfile.mkstemp(dir=folder, prefix="." + os.path.basename(file) + "-")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as f:
+            json.dump(content, f, indent=2, ensure_ascii=False)
+            f.flush()
+            os.fsync(f.fileno())  # so that it survives a power cut
+        os.replace(new, file)
+    except BaseException:
+        os.unlink(new)
+        raise
+
+
 def save(name, usb, actions):
     """usb: all ids of this mouse; it can have one by cable and another one without."""
     devices = [d for d in load() if not set(usb) & set(d["usb"])]
     if clean(actions):
         devices.append({"name": name, "usb": sorted(usb), "buttons": clean(actions)})
-    folder = os.path.dirname(path())
-    os.makedirs(folder, exist_ok=True)
-    # Written next to it and then swapped, so the helper never sees half a file.
-    handle, new = tempfile.mkstemp(dir=folder, prefix=".buttons-")
-    try:
-        with os.fdopen(handle, "w", encoding="utf-8") as file:
-            json.dump({"devices": devices}, file, indent=2, ensure_ascii=False)
-        os.replace(new, path())
-    except BaseException:
-        os.unlink(new)
-        raise
+    write(path(), {"devices": devices})

@@ -4,7 +4,7 @@ The kernel has a table for every mouse that says what each button means. This pr
 
 - A button that should click like another one needs nothing else. The kernel does it alone.
 - Any other button gets a code that no program knows. The kernel wakes this helper up for those codes
-  only, and it presses the keys on a virtual keyboard or changes the DPI.
+  only, and it presses the keys on a virtual keyboard, plays a macro or changes the DPI.
 
 So moving, scrolling and normal clicks never pass through here and can't become slower.
 When it stops, it puts the table back.
@@ -23,12 +23,13 @@ import threading
 import time
 from collections import Counter
 
-from . import buttons
+from . import buttons, macros
 
 SETTLE = 1.5      # s to wait after a mouse is plugged in, so that the desktop sees its normal buttons first
+LATE = .25        # s that a macro may be behind; more means that the computer was asleep
 RETRY = 10        # s until the virtual keyboard is tried again
 UNKNOWN = 0x2e8   # first of the codes that no program knows
-EV_SYN, EV_KEY = 0, 1
+EV_SYN, EV_KEY, EV_REL = 0, 1, 2
 
 EVENT = struct.Struct("llHHi")
 KEYMAP = struct.Struct("BBHI32s")   # flags, length, index, code, number of the button
@@ -114,33 +115,42 @@ def find_mice(wanted):
 
 
 class Keyboard:
-    """A virtual keyboard. It appears when the first button needs it."""
-    NAME = b"Open Razer Syn buttons"
+    """A virtual keyboard, and a virtual mouse for macros with clicks. They appear when the first button needs them."""
+    NAME, MOUSE = b"Open Razer Syn buttons", b"Open Razer Syn clicks"
     WITHOUT = (116, 142, 143, 205)  # power, sleep, wake up, suspend
 
     def __init__(self):
-        self.fd, self.down, self.told = None, Counter(), False
+        self.fd, self.mouse, self.down, self.told = None, None, Counter(), False
 
-    def ready(self):
-        if self.fd is None:
-            try:
-                fd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK | os.O_CLOEXEC)
-            except OSError as error:
-                if not self.told:
-                    log(f"Keyboard and media keys don't work: /dev/uinput: {error.strerror}")
-                self.told = True
-                return False
-            fcntl.ioctl(fd, 0x40045564, EV_KEY)
-            for key in range(1, buttons.MAX_KEY + 1):
-                if key not in self.WITHOUT:
-                    fcntl.ioctl(fd, 0x40045565, key)
-            fcntl.ioctl(fd, 0x405c5503, struct.pack("HHHH80sI", 6, 0, 0, 1, self.NAME, 0))
-            fcntl.ioctl(fd, 0x5501)
-            self.fd = fd
+    def ready(self, clicks=False):
+        try:
+            if self.fd is None:
+                self.fd = self._create(self.NAME, set(range(1, buttons.MAX_KEY + 1)) - set(self.WITHOUT))
+            if clicks and self.mouse is None:
+                self.mouse = self._create(self.MOUSE, buttons.CLICK_CODES, moves=True)
+        except OSError as error:
+            if not self.told:
+                log(f"Keyboard keys, media keys and macros don't work: /dev/uinput: {error.strerror}")
+            self.told = True
+            return False
         return True
 
+    @staticmethod
+    def _create(name, codes, moves=False):
+        fd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+        fcntl.ioctl(fd, 0x40045564, EV_KEY)
+        for code in codes:
+            fcntl.ioctl(fd, 0x40045565, code)
+        if moves:  # it never moves, but Linux only takes something for a mouse if it could
+            fcntl.ioctl(fd, 0x40045564, EV_REL)
+            for axis in (0, 1):
+                fcntl.ioctl(fd, 0x40045566, axis)
+        fcntl.ioctl(fd, 0x405c5503, struct.pack("HHHH80sI", 6, 0, 0, 1, name, 0))
+        fcntl.ioctl(fd, 0x5501)
+        return fd
+
     def _send(self, key, value):
-        os.write(self.fd, EVENT.pack(0, 0, EV_KEY, key, value) + EVENT.pack(0, 0, EV_SYN, 0, 0))
+        os.write(self.mouse if key in buttons.CLICK_CODES else self.fd, EVENT.pack(0, 0, EV_KEY, key, value) + EVENT.pack(0, 0, EV_SYN, 0, 0))
 
     def press(self, keys):
         for key in keys:
@@ -155,9 +165,84 @@ class Keyboard:
                 self._send(key, 0)
 
     def close(self):
-        if self.fd is not None:
-            os.close(self.fd)
-            self.fd = None
+        for fd in (self.fd, self.mouse):
+            if fd is not None:
+                os.close(fd)
+        self.fd = self.mouse = None
+
+
+class Player:
+    """Plays one macro. It belongs to the button that started it."""
+
+    def __init__(self, keyboard, action, now):
+        self.keyboard, self.steps, self.play = keyboard, action["steps"], action["play"]
+        self.left = {"once": 1, "times": action.get("times")}.get(self.play)  # None: until it is stopped
+        self.place, self.due, self.down = 0, now, []
+
+    def run(self, now):
+        """Do everything that is due. Returns False at the end of the macro."""
+        if now - self.due > LATE:
+            self.due = now  # the computer was asleep or very busy: go on from here instead of catching up
+        while self.due <= now:
+            if self.place == len(self.steps):
+                self.let_go()
+                self.place = 0
+                if self.left is not None:
+                    self.left -= 1
+                    if not self.left:
+                        return False
+            kind, value = self.steps[self.place]
+            self.place += 1
+            if kind == "wait":
+                self.due += value / 1000
+            elif kind == "down":
+                self.down.append(value)
+                self.keyboard.press([value])
+            elif value in self.down:
+                self.down.remove(value)
+                self.keyboard.release([value])
+        return True
+
+    def let_go(self):
+        self.keyboard.release(self.down)
+        self.down = []
+
+
+class Screen:
+    """Knows if the screen is locked. A macro that goes on by itself would type into the password field."""
+    EVERY = 1  # s
+
+    def __init__(self):
+        self.locked, self.asked, self.wake, self.thread = False, 0, threading.Event(), None
+
+    def start(self):
+        """A macro begins; what was found out before may be old."""
+        self.locked, self.asked = False, 0
+
+    def is_locked(self, now):
+        """The answer comes from another thread, because playing can't wait for it."""
+        if now - self.asked > self.EVERY:
+            self.asked = now
+            if self.thread is None:
+                self.thread = threading.Thread(target=self._run, daemon=True)
+                self.thread.start()
+            self.wake.set()
+        return self.locked
+
+    def _run(self):
+        while True:
+            self.wake.wait()
+            self.wake.clear()
+            try:
+                self.locked = self._ask()
+            except Exception:
+                self.locked = False  # this desktop doesn't tell
+
+    @staticmethod
+    def _ask():
+        import dbus
+        session = dbus.SystemBus().get_object("org.freedesktop.login1", "/org/freedesktop/login1/session/auto")
+        return bool(session.Get("org.freedesktop.login1.Session", "LockedHint", dbus_interface="org.freedesktop.DBus.Properties"))
 
 
 class Dpi:
@@ -202,10 +287,11 @@ class Dpi:
 
 
 class Watch:
-    """Tells when input devices appear and when the settings file changes (inotify)."""
+    """Tells when input devices appear and when the settings files change (inotify)."""
 
     def __init__(self):
         os.makedirs(os.path.dirname(buttons.path()), exist_ok=True)
+        self.files = [os.path.basename(p) for p in (buttons.path(), macros.path())]
         libc = ctypes.CDLL(None, use_errno=True)
         self.fd = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
         self.input = libc.inotify_add_watch(self.fd, b"/dev/input", 0x104)  # created, permissions changed
@@ -221,13 +307,14 @@ class Watch:
             name = data[position + 16:position + 16 + length].rstrip(b"\0").decode(errors="replace")
             position += 16 + length
             devices |= watch == self.input and name.startswith("event")
-            settings |= watch == self.settings and name == os.path.basename(buttons.path())
+            settings |= watch == self.settings and name in self.files
         return devices, settings
 
 
 class Helper:
-    def __init__(self, keyboard=None, dpi=None, watch=None, find=find_mice, mouse=Mouse):
-        self.keyboard, self.dpi, self.watch = keyboard or Keyboard(), dpi or Dpi(), watch or Watch()
+    def __init__(self, keyboard=None, dpi=None, watch=None, find=find_mice, mouse=Mouse, screen=None):
+        self.keyboard, self.dpi, self.watch, self.screen = keyboard or Keyboard(), dpi or Dpi(), watch or Watch(), screen or Screen()
+        self.players = {}  # (path of the mouse, button) -> its macro
         self.find, self.make_mouse = find, mouse
         self.mice, self.wanted, self.look_at = {}, {}, None
         self.poll = select.poll()
@@ -235,13 +322,15 @@ class Helper:
 
     def apply(self):
         """Read the settings and bring every connected mouse in line with them."""
-        self.wanted = {usb: d["buttons"] for d in buttons.load() if d["buttons"] for usb in d["usb"]}
+        steps = {m["id"]: macros.timeline(m) for m in macros.load()}
+        self.wanted = {usb: self._with_macros(d["buttons"], steps) for d in buttons.load() for usb in d["usb"]}
         self.look_at = None
-        if any(a["do"] == "keys" for actions in self.wanted.values() for a in actions.values()) and not self.keyboard.ready():
-            # Better a button that works as usual than one that does nothing.
-            self.wanted = {usb: buttons.clean({n: a for n, a in actions.items() if a["do"] != "keys"})
+        typing = [a for actions in self.wanted.values() for a in actions.values() if a["do"] in ("keys", "macro")]
+        if typing and not self.keyboard.ready(clicks=any(macros.uses_mouse(a.get("steps", ())) for a in typing)):
+            self.wanted = {usb: buttons.clean({n: a for n, a in actions.items() if a not in typing})
                            for usb, actions in self.wanted.items()}
             self.look_at = time.monotonic() + RETRY
+        self.wanted = {usb: actions for usb, actions in self.wanted.items() if actions}
         for path, usb in self.find(self.wanted):
             if path not in self.mice:
                 try:
@@ -258,7 +347,16 @@ class Helper:
             if not actions:
                 self.forget(mouse)
 
+    @staticmethod
+    def _with_macros(actions, steps):
+        """Put the steps into the actions. Better a button that works as usual than one that does nothing,
+        so a macro that is empty or was deleted is left out."""
+        return buttons.clean({n: {**a, "steps": steps[a["value"]]} if a["do"] == "macro" else a
+                              for n, a in actions.items() if a["do"] != "macro" or steps.get(a["value"])})
+
     def let_go(self, mouse):
+        for key in [key for key in self.players if key[0] == mouse.path]:
+            self.end(key)
         for keys in mouse.held.values():
             self.keyboard.release(keys)
         mouse.held.clear()
@@ -271,7 +369,9 @@ class Helper:
 
     def button(self, mouse, name, pressed):
         action = mouse.actions.get(name, {"do": "off"})
-        if not pressed:
+        if action["do"] == "macro":
+            self.macro((mouse.path, name), action, pressed)
+        elif not pressed:
             self.keyboard.release(mouse.held.pop(name, ()))
         elif action["do"] == "keys" and name not in mouse.held:
             mouse.held[name] = action["value"]
@@ -279,8 +379,28 @@ class Helper:
         elif action["do"] == "dpi":
             self.dpi.do(mouse.usb, action["value"])
 
+    def macro(self, key, action, pressed):
+        play, running = action["play"], key in self.players
+        if running and (not pressed if play == "hold" else pressed and play != "once"):
+            self.end(key)  # let go, or pressed once more
+        elif pressed and not running:
+            self.screen.start()
+            self.players[key] = Player(self.keyboard, action, time.monotonic())
+
+    def end(self, key):
+        self.players.pop(key).let_go()
+
+    def _play(self):
+        now = time.monotonic()
+        for key, player in list(self.players.items()):
+            if player.play in ("toggle", "times") and self.screen.is_locked(now) or not player.run(now):
+                self.end(key)
+
     def step(self, timeout=None):
         """Wait for something to happen and deal with it."""
+        if self.players:
+            left = min(max(min(p.due for p in self.players.values()) - time.monotonic(), 0), self.screen.EVERY)
+            timeout = left if timeout is None else min(timeout, left)
         if self.look_at is not None:
             left = max(self.look_at - time.monotonic(), 0)
             timeout = left if timeout is None else min(timeout, left)
@@ -302,6 +422,7 @@ class Helper:
                 continue
             for name, pressed in changes:
                 self.button(mouse, name, pressed)
+        self._play()
         if self.look_at is not None and time.monotonic() >= self.look_at:
             self.apply()
 

@@ -10,7 +10,7 @@ from collections import OrderedDict
 
 from gi.repository import Gio, GLib
 
-from . import barracuda, battery_icons, buttons, profiles, service, sound, startup
+from . import barracuda, battery_icons, buttons, macros, profiles, service, sound, startup
 
 SWITCHER = ("org.openrazersyn.Profiles", "/org/openrazersyn/profiles", "org.openrazersyn.Profiles")  # see switcher.py
 
@@ -389,6 +389,31 @@ class Backend(Jobs):
                     self._keep(device)
             service.BUTTONS.sync()
         self._submit(("buttons", usb), job)
+
+    # -- macros ----------------------------------------------------------------
+    def save_macro(self, macro):
+        copy = {**macro, "steps": [list(s) for s in macro["steps"]]}
+        self._submit(("macro", macro["id"]), lambda: macros.save(copy))
+
+    def delete_macro(self, number):
+        """Delete it, and set every button that plays it back to normal, in the profiles too."""
+        def without(actions):
+            return {name: a for name, a in actions.items() if a.get("do") != "macro" or a.get("value") != number}
+
+        def in_profile(profile):
+            for device in profile["devices"]:
+                device["settings"]["buttons"] = without(device["settings"].get("buttons") or {})
+
+        def job():
+            for mouse in buttons.load():
+                if without(mouse["buttons"]) != mouse["buttons"]:
+                    buttons.save(mouse["name"], mouse["usb"], without(mouse["buttons"]))
+            for profile in profiles.load():
+                profiles.change(profile["id"], in_profile)
+            macros.delete(number)
+            service.BUTTONS.sync()
+            self.reload()
+        self._submit(("macro", number), job)
 
     # -- profiles --------------------------------------------------------------
     def _keep(self, device):

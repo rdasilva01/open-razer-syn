@@ -4,8 +4,9 @@ import os
 from gi.repository import Gdk, GLib, Gtk, Pango
 
 from . import backend as be
-from . import buttons
+from . import buttons, macros
 from .battery_card import BatteryCard, IconCard
+from .keys import KeyPicker
 from .widgets import (DPI_MIN, GREEN, Card, DeviceArt, Segmented, SwitchRow, box, clear, dpi_to_position, label,
                       position_to_dpi, rgb_to_rgba, rgba_to_rgb, set_quietly, short_name, slider)
 
@@ -293,79 +294,10 @@ class PerformancePage(Page):
 
 # --- Buttons -------------------------------------------------------------------------
 
-MODIFIERS = {29: "Ctrl", 97: "Ctrl", 42: "Shift", 54: "Shift", 56: "Alt", 100: "AltGr", 125: "Super", 126: "Super"}
-KEY_NAMES = {"Return": "Enter", "Escape": "Esc", "BackSpace": "Backspace", "space": "Space", "Page_Up": "Page up",
-             "Page_Down": "Page down", "Caps_Lock": "Caps lock", "ISO_Left_Tab": "Tab"}
-
-
-def key_name(display, code):
-    """What is printed on a key, for the keyboard layout in use."""
-    if code in MODIFIERS:
-        return MODIFIERS[code]
-    found, keys, values = display.map_keycode(code + 8)
-    value = next((v for k, v in zip(keys, values) if k.group == 0 and k.level == 0), 0) if found else 0
-    text = chr(Gdk.keyval_to_unicode(value) or 0)
-    if text.isprintable() and not text.isspace():
-        return text.upper()
-    name = Gdk.keyval_name(value) or f"Key {code}"
-    return KEY_NAMES.get(name, name.replace("_", " "))
-
-
-class KeyPicker(Gtk.Button):
-    """Click it, then press a key or a shortcut."""
-
-    def __init__(self, on_keys):
-        super().__init__()
-        self.add_css_class("ghost")
-        self.on_keys, self.held, self.keys = on_keys, [], None
-        self.connect("clicked", lambda *_: self.stop() if self.keys else self.start())
-        self.connect("unmap", lambda *_: self.stop())
-        self.stop()
-
-    def start(self):
-        window = self.get_root()
-        self.held, self.keys = [], Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
-        self.keys.connect("key-pressed", lambda _c, _value, code, _state: self.pressed(code - 8))
-        self.keys.connect("key-released", lambda _c, _value, code, _state: self.released(code - 8))
-        window.add_controller(self.keys)
-        window.get_surface().inhibit_system_shortcuts(None)  # so that Super or Alt + Tab can be chosen too
-        self.active = window.connect("notify::is-active", lambda w, _: w.is_active() or self.stop())
-        self.window = window
-        self.add_css_class("listening")
-        self.set_label("Press a key or shortcut now")
-
-    def stop(self):
-        if self.keys:
-            self.window.remove_controller(self.keys)
-            self.window.disconnect(self.active)
-            if self.window.get_surface():
-                self.window.get_surface().restore_system_shortcuts()
-        self.keys = None
-        self.remove_css_class("listening")
-        self.set_label("Choose a key or shortcut")
-
-    def pressed(self, code):
-        if code in MODIFIERS:
-            if code not in self.held:
-                self.held.append(code)
-            self.set_label(" + ".join([MODIFIERS[c] for c in self.held] + ["…"]))
-        elif 0 < code <= buttons.MAX_KEY:
-            self._done(self.held + [code])
-        return True
-
-    def released(self, code):
-        if code in self.held:  # only Ctrl, Shift or the like
-            self._done(self.held)
-
-    def _done(self, keys):
-        self.stop()
-        self.on_keys(keys, " + ".join(key_name(self.get_display(), code) for code in keys))
-
-
 class ButtonsPage(Page):
     title = "Buttons"
     SPOTS = {"left": (.21, .155), "right": (.60, .115), "middle": (.385, .095), "forward": (.155, .375), "back": (.225, .51)}
-    KINDS = [("default", "Normal"), ("mouse", "Mouse click"), ("keys", "Keyboard"), ("media", "Media"), ("dpi", "DPI"), ("off", "Off")]
+    KINDS = [("default", "Normal"), ("mouse", "Mouse click"), ("keys", "Keyboard"), ("media", "Media"), ("macro", "Macro"), ("dpi", "DPI"), ("off", "Off")]
 
     @staticmethod
     def wanted(state):
@@ -402,6 +334,8 @@ class ButtonsPage(Page):
             return buttons.CLICKS[name]
         if action["do"] == "keys":
             return str(action.get("label") or "Keyboard")
+        if action["do"] == "macro":
+            return next((f"Macro: {m['name']}" for m in self.macros if m["id"] == action["value"]), "Deleted macro")
         if action["do"] == "dpi":
             return "DPI: " + buttons.STAGES[action["value"]].lower()
         return buttons.CLICKS[action["value"]] if action["do"] == "mouse" else "Off"
@@ -411,11 +345,17 @@ class ButtonsPage(Page):
         return "media" if action.get("value") in [keys for _, keys in buttons.MEDIA] else action["do"]
 
     def choose(self, name):
-        self.name = name
+        self.name, self.macros = name, macros.load()
         self._show(self.kind(name))
+
+    def show_macros(self, found):
+        """A macro may be new or have another name now."""
+        self.macros = found
+        self._show(self.shown)
 
     def _show(self, kind, problem=None):
         """Show what the chosen button can do. Nothing changes until something is picked."""
+        self.shown = kind
         for name, (row, does) in self.rows.items():
             does.set_text(self.describe(name))
             for style, on in ((row, name == self.name), (does, name in self.actions)):
@@ -434,13 +374,15 @@ class ButtonsPage(Page):
             return
         action = self.actions.get(self.name, {})
         card = Card(dict(self.KINDS)[kind])
-        if kind in ("keys", "media") and not os.access("/dev/uinput", os.W_OK):
+        if kind in ("keys", "media", "macro") and not os.access("/dev/uinput", os.W_OK):
             card.append(label("Linux doesn't let this app press keys yet. The README says how to allow it.", "hint", "notice", wrap=True))
         elif kind == "keys":
             if self.kind(self.name) == "keys":
                 card.append(label(self.describe(self.name), "big-number", xalign=.5, wrap=True))
             card.append(KeyPicker(lambda keys, text: self._set({"do": "keys", "value": keys, "label": text})))
             card.append(label("The key stays down for as long as you hold the button.", "hint", wrap=True))
+        elif kind == "macro":
+            self._macro_card(card, action if action.get("do") == "macro" else {})
         else:
             if kind == "media":
                 options = [(text, text) for text, _ in buttons.MEDIA]
@@ -454,6 +396,39 @@ class ButtonsPage(Page):
             picker.select(current if kind == self.kind(self.name) else None)
             card.append(picker)
         self.right.append(card)
+
+    def _macro_card(self, card, action):
+        def play(**changes):
+            self._set({"do": "macro", "play": "once", **action, **changes})
+        if self.macros:
+            names = Segmented([(m["id"], m["name"]) for m in self.macros], lambda number: play(value=number), columns=2)
+            names.select(action.get("value"))
+            card.append(names)
+        else:
+            card.append(label("You have no macros yet.", "row-title"))
+        if action:
+            self._play_options(card, action, play)
+        go = Gtk.Button(label="Change your macros" if self.macros else "Make a macro")
+        go.add_css_class("ghost")
+        go.connect("clicked", lambda *_: self.activate_action("win.macro", GLib.Variant("s", action.get("value", ""))))
+        card.append(go)
+
+    def _play_options(self, card, action, play):
+        card.append(label("Play it", "row-title"))
+        modes = Segmented(list(macros.PLAY.items()), lambda mode: play(play=mode, times=action.get("times", 2)), columns=2)
+        modes.select(action["play"])
+        card.append(modes)
+        if action["play"] == "times":
+            times = Gtk.SpinButton.new_with_range(1, macros.MAX_TIMES, 1)
+            times.set_value(action["times"])
+            times.connect("value-changed", lambda spin: self.later("times", lambda: self._set({**self.actions[self.name], "times": spin.get_value_as_int()})))
+            text = label("How many times", "row-title")
+            text.set_hexpand(True)
+            card.append(box(text, times, spacing=12))
+        card.append(label({"once": "Every press plays it from start to end.",
+                           "times": "Press the button again to stop it early.",
+                           "hold": "It starts over until you let go of the button.",
+                           "toggle": "It starts over until you press the button again, or the screen locks."}[action["play"]], "hint", wrap=True))
 
     def _pick_kind(self, kind):
         if kind in ("default", "off"):
